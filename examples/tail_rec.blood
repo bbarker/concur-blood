@@ -1,0 +1,39 @@
+/// A widget that goes round a hundred times a second for as long as you like.
+namespace examples.tail_rec
+
+struct Run { count: u64, times: u64 }
+
+pub fn tail_rec(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.p { d => d.text("This demo shows that a loop does not pile anything up in Concur, however long it runs.") }
+        d.p { d => d.text("This widget goes round once every 10 milliseconds, and will never exhaust the stack.") }
+        d.add { ui =>
+            ui.button("Start Tail Recursion Demo")?
+            ui.forever(Run { count: 0, times: 2 }) { ui, now =>
+                let stop = ui.div { d =>
+                    d.text("Recursive call # ${now.count} ")
+                    d.button("Stop it!") { true }
+                    d.add { ui => ui.delay(10)?; .Some(false) }
+                }?
+                if !stop { return .Some(Run { count: now.count + 1, times: now.times }) }
+                ui.div { d =>
+                    d.text("Ran ${now.count} recursive calls. ")
+                    d.button("Restart") { () }
+                    d.text(" (iteration # ${now.times})?")
+                }?
+                .Some(Run { count: 0, times: now.times + 1 })
+            }
+        }
+    }
+}
+
+test "the loop goes round until it is stopped" {
+    let page = concur.Page.open(tail_rec)
+    page.click("Start Tail Recursion Demo")
+    for _ in 0..500 { page.answer("delay", "") }
+    assert page.text_of("div div") == "Recursive call # 500 Stop it!"
+    page.click("Stop it!")
+    assert page.waiting().is_empty()
+    page.click("Restart")
+    assert page.text_of("div div") == "Recursive call # 0 Stop it!"
+}

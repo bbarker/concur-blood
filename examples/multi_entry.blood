@@ -1,0 +1,81 @@
+/// Five entries. In each, what the second menu offers depends on the first.
+namespace examples.multi_entry
+
+struct Entry { color: str, items: Vec<str> }
+
+fn colors_of(fruit: str) -> Vec<str> { if fruit == "Banana" { ["Yellow", "Green"] } else { ["Red", "Green"] } }
+
+fn fruits_of(color: str) -> Vec<str> {
+    match color { "Green" => ["Apple", "Banana"], "Yellow" => ["Banana"], _ => ["Apple"] }
+}
+
+fn menu(mut ui: concur.Ui, label: str, items: Vec<str>) -> Option<str> {
+    ui.div { d =>
+        d.class("menu")
+        d.span { d => d.text("$label: ") }
+        for item in items { d.button(item) { item.clone() } }
+    }
+}
+
+/// A menu of fruits, and one of the colours of the fruit that was chosen last.
+fn pick_color(mut ui: concur.Ui) -> Option<str> {
+    let first = menu(mut ui, "Fruits", ["Apple", "Banana"])?
+    ui.loop_state(first) { ui, fruit =>
+        ui.orr { d =>
+            d.add { ui => .Some(.Next(menu(mut ui, "Fruits", ["Apple", "Banana"])?)) }
+            d.add { ui => .Some(.Done(menu(mut ui, "Color", colors_of(fruit))?)) }
+        }
+    }
+}
+
+fn heading<A: std.Storable>(mut d: concur.Node<A>, text: str) { d.h4 { d => d.text(text) } }
+
+/// Finishes with the entry when something is added to it.
+fn entry(mut ui: concur.Ui, before: Entry) -> Option<Entry> {
+    ui.loop_state(before.color.clone()) { ui, color =>
+        ui.div { d =>
+            d.class("entry")
+            d.hr { _ => {} }
+            heading(mut d, "Select a color")
+            d.add { ui => .Some(.Next(pick_color(mut ui)?)) }
+            heading(mut d, "Make entries")
+            d.add { ui =>
+                let item = menu(mut ui, "New Entry for $color fruit", fruits_of(color))?
+                let items = before.items.clone()
+                items.insert(0, item) ?? ()
+                .Some(.Done(Entry { color: color.clone(), items }))
+            }
+            heading(mut d, "Current entries")
+            for item in before.items { d.div { d => d.text(item) } }
+        }
+    }
+}
+
+fn start() -> Vec<Entry> {
+    let entries: Vec<Entry> = []
+    for _ in 0..5 { entries.push(Entry { color: "Red", items: [] }) }
+    entries
+}
+
+pub fn multi_entry(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(start()) { ui, entries =>
+        let (i, changed) = ui.orr { d =>
+            for i in 0..entries.len() { d.add { ui => .Some((i, entry(mut ui, entries[i])?)) } }
+        }?
+        let next = entries.clone()
+        next[i] = changed
+        .Some(next)
+    }
+}
+
+test "the second menu follows the first" {
+    let page = concur.Page.open(multi_entry)
+    assert page.count(".entry") == 5
+    page.click_nth("Banana", 1)
+    page.click("Yellow")
+    assert page.text().contains("New Entry for Yellow fruit:")
+    page.click_nth("Banana", 2)
+    assert page.text().contains("Current entries Banana")
+    // Red is the only colour left again in the first entry, and the second kept its own.
+    assert page.count("button") == 5 * 3
+}

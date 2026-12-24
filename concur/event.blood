@@ -30,44 +30,44 @@ pub fn Event.none() -> Event {
 /// ```blood
 /// d.on("mousemove") { e => if e.shift { .Some((e.x, e.y)) } else { .None } }
 /// ```
-pub fn Node.on<A>(mut n: Node<A>, event: str, value: Event -> Option<A>) {
+pub fn Node.on<A: std.Storable>(mut n: Node<A>, event: str, value: Event -> Option<A>) {
     let name = n.ui.name(event)
     n.on_event(name, 0, value)
 }
 
 /// [[Node.on]], and the browser does not react to the event itself.
-pub fn Node.on_only<A>(mut n: Node<A>, event: str, value: Event -> Option<A>) {
+pub fn Node.on_only<A: std.Storable>(mut n: Node<A>, event: str, value: Event -> Option<A>) {
     let name = n.ui.name(event)
     n.on_event(name, F_PREVENT, value)
 }
 
-fn Node.on_event<A>(mut n: Node<A>, event: u64, flags: u64, value: Event -> Option<A>) {
+fn Node.on_event<A: std.Storable>(mut n: Node<A>, event: u64, flags: u64, value: Event -> Option<A>) {
     if !n.ui.fires(n.won.is_some(), event, flags) { return }
-    n.won = value(n.ui.event)
+    n.won = made_from(n.ui.event, value)
     n.ui.declined = n.won.is_none()
 }
 
 /// Finishes when the field's contents change, with what it now contains.
-pub fn Node.on_input<A>(mut n: Node<A>, value: str -> A) {
-    n.on_event(E_INPUT, 0) { e => .Some(value(e.value)) }
+pub fn Node.on_input<A: std.Storable>(mut n: Node<A>, value: str -> A) {
+    n.on_event(E_INPUT, 0) { e => .Some(made_from(e.value, value)) }
 }
 
 /// Finishes when a changed field is left, or another option is picked, with the new value.
-pub fn Node.on_change<A>(mut n: Node<A>, value: str -> A) {
-    n.on_event(E_CHANGE, 0) { e => .Some(value(e.value)) }
+pub fn Node.on_change<A: std.Storable>(mut n: Node<A>, value: str -> A) {
+    n.on_event(E_CHANGE, 0) { e => .Some(made_from(e.value, value)) }
 }
 
 /// Finishes when a checkbox is ticked or cleared, with whether it is now ticked.
-pub fn Node.on_check<A>(mut n: Node<A>, value: bool -> A) {
-    n.on_event(E_CHANGE, 0) { e => .Some(value(e.checked)) }
+pub fn Node.on_check<A: std.Storable>(mut n: Node<A>, value: bool -> A) {
+    n.on_event(E_CHANGE, 0) { e => .Some(made_from(e.checked, value)) }
 }
 
 /// Finishes when Enter is pressed in the field, with what it contains.
-pub fn Node.on_enter<A>(mut n: Node<A>, value: str -> A) {
-    n.on_event(E_KEYDOWN, 0) { e => if e.key == "Enter" { .Some(value(e.value)) } else { .None } }
+pub fn Node.on_enter<A: std.Storable>(mut n: Node<A>, value: str -> A) {
+    n.on_event(E_KEYDOWN, 0) { e => if e.key == "Enter" { .Some(made_from(e.value, value)) } else { .None } }
 }
 
 /// Finishes when this key is pressed.
-pub fn Node.on_key<A>(mut n: Node<A>, key: str, value: () -> A) {
-    n.on_event(E_KEYDOWN, 0) { e => if e.key == key { .Some(value()) } else { .None } }
+pub fn Node.on_key<A: std.Storable>(mut n: Node<A>, key: str, value: () -> A) {
+    n.on_event(E_KEYDOWN, 0) { e => if e.key == key { .Some(made_by(value)) } else { .None } }
 }

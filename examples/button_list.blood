@@ -1,0 +1,49 @@
+/// Fifty thousand buttons.
+namespace examples.button_list
+
+/// Every button is a widget with steps of its own.
+fn slow_list(mut ui: concur.Ui, count: u64) -> Option<u64> {
+    ui.div { d =>
+        for i in 1..count + 1 {
+            d.add { ui =>
+                ui.button("$i")?
+                .Some(i)
+            }
+        }
+    }
+}
+
+/// The buttons are plain elements.
+fn fast_list(mut ui: concur.Ui, count: u64) -> Option<u64> {
+    ui.div { d => for i in 1..count + 1 { d.button("$i") { i } } }
+}
+
+fn list_demo(mut ui: concur.Ui, count: u64) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let slow = ui.div { d =>
+            d.text("Show a list of $count buttons ")
+            d.button("SLOW list (a widget for each button)") { true }
+            d.button("FAST list") { false }
+        }?
+        let n = if slow { slow_list(mut ui, count)? } else { fast_list(mut ui, count)? }
+        ui.orr { d =>
+            d.text("You clicked button#$n ")
+            d.button("Restart?") { () }
+        }
+    }
+}
+
+pub fn button_list(mut ui: concur.Ui) -> Option<()> { list_demo(mut ui, 50000) }
+
+fn small_list(mut ui: concur.Ui) -> Option<()> { list_demo(mut ui, 300) }
+
+test "either list says which button was clicked" {
+    let page = concur.Page.open(small_list)
+    for list in ["SLOW list (a widget for each button)", "FAST list"] {
+        page.click(list)
+        assert page.count("button") == 300
+        page.click("257")
+        assert page.text() == "You clicked button#257  Restart?"
+        page.click("Restart?")
+    }
+}

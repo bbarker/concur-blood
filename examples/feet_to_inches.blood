@@ -1,0 +1,27 @@
+/// Feet and inches: change either, and the other follows.
+namespace examples.feet_to_inches
+
+fn counter(mut ui: concur.Ui, label: str, count: i64) -> Option<i64> {
+    ui.div { d =>
+        d.p { d => d.text("$label: $count") }
+        d.button("Increment") { count + 1 }
+        d.button("Decrement") { count - 1 }
+    }
+}
+
+pub fn feet_to_inches(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0i64) { ui, inches =>
+        ui.div { d =>
+            d.add { ui => .Some(counter(mut ui, "feet", inches / 12)? * 12) }
+            d.add { ui => counter(mut ui, "inches", inches) }
+        }
+    }
+}
+
+test "a foot is twelve inches" {
+    let page = concur.Page.open(feet_to_inches)
+    page.click_nth("Increment", 0)
+    assert page.text_of("div div") == "feet: 1IncrementDecrement"
+    page.click_nth("Decrement", 1)
+    assert page.text() == "feet: 0 Increment Decrement inches: 11 Increment Decrement"
+}

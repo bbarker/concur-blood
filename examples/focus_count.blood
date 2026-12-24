@@ -1,0 +1,25 @@
+/// Counts how often a field was given the focus, and follows what is typed in it.
+namespace examples.focus_count
+
+struct Input { focused: u64 = 0, text: str = "" }
+
+pub fn focus_count(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(Input {}) { ui, now =>
+        ui.div { d =>
+            d.p { d => d.text("The current value of the input is \"${now.text}\", and you have focused it ${now.focused} times.") }
+            d.input { d =>
+                d.aria_label("Counted field")
+                d.on_focus() { Input { focused: now.focused + 1, text: now.text.clone() } }
+                d.on_input { text => Input { focused: now.focused, text: text.clone() } }
+            }
+        }
+    }
+}
+
+test "focus and typing are both noticed" {
+    let page = concur.Page.open(focus_count)
+    let _ = page.send("input", 0, "focus", concur.Event.none())
+    page.input("input", "hi")
+    let _ = page.send("input", 0, "focus", concur.Event.none())
+    assert page.text() == "The current value of the input is \"hi\", and you have focused it 2 times."
+}

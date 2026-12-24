@@ -1,0 +1,259 @@
+/// TodoMVC (https://todomvc.com).
+namespace examples.todomvc
+
+struct Entry { id: u64, title: str, done: bool }
+
+@derive(Copy, Eq)
+enum Show { All, Active, Completed }
+
+struct Model { entries: Vec<Entry> = [], show: Show = .All, next: u64 = 1 }
+
+enum Action {
+    Add(str)
+    Tick(u64, bool)
+    Rename(u64, str)
+    Delete(u64)
+    TickAll(bool)
+    Filter(Show)
+    ClearDone
+}
+
+fn Model.left(m: Model) -> u64 {
+    let left: u64 = 0
+    for e in m.entries { if !e.done { left += 1 } }
+    left
+}
+
+fn Model.update(mut m: Model, action: Action) {
+    match action {
+        .Add(title) => {
+            m.entries.push(Entry { id: m.next, title: title.clone(), done: false })
+            m.next += 1
+        }
+        .Tick(id, yes) => for e in mut m.entries { if e.id == id { e.done = yes } },
+        .Rename(id, title) => for e in mut m.entries { if e.id == id { e.title = title.clone() } },
+        .Delete(id) => m.entries.retain { e => e.id != id },
+        .TickAll(yes) => for e in mut m.entries { e.done = yes },
+        .Filter(show) => m.show = show,
+        .ClearDone => m.entries.retain { e => !e.done },
+    }
+}
+
+/// One entry. Whether it is being edited is nobody else's business, so that is not in the model.
+fn entry(mut ui: concur.Ui, e: Entry) -> Option<Action> {
+    let act = ui.li { d =>
+        if e.done { d.class("completed") }
+        d.div { d =>
+            d.class("view")
+            d.input { d =>
+                d.class("toggle")
+                d.kind("checkbox")
+                d.aria_label("Done")
+                d.checked(e.done)
+                d.on_check { yes => Option.Some(Action.Tick(e.id, yes)) }
+            }
+            d.label { d =>
+                d.on_double_click() { .None }
+                d.text(e.title)
+            }
+            d.button_with { d =>
+                d.class("destroy")
+                d.aria_label("Delete")
+                d.on_click() { .Some(.Delete(e.id)) }
+            }
+        }
+    }?
+    if act is .Some(action) { return .Some(action.clone()) }
+    // It was double-clicked. Enter and leaving the field keep the change, and Escape drops it.
+    ui.loop_state(e.title.clone()) { ui, draft =>
+        ui.li { d =>
+            d.class("editing")
+            d.input { d =>
+                d.class("edit")
+                d.aria_label("Edit")
+                d.autofocus(true)
+                d.value(draft)
+                d.on_input { text => .Next(text.clone()) }
+                d.on("keydown") { k =>
+                    match k.key {
+                        "Enter" => .Some(.Done(renamed(e, draft))),
+                        "Escape" => .Some(.Done(.Rename(e.id, e.title.clone()))),
+                        _ => .None,
+                    }
+                }
+                d.on_blur() { .Done(renamed(e, draft)) }
+            }
+        }
+    }
+}
+
+fn renamed(e: Entry, draft: str) -> Action {
+    let title = draft.trim()
+    if title == "" { .Delete(e.id) } else { .Rename(e.id, title) }
+}
+
+fn filter(mut d: concur.Node<Action>, m: Model, show: Show, label: str, href: str) {
+    d.li { d =>
+        d.a { d =>
+            d.href(href)
+            if m.show == show { d.class("selected") }
+            d.on_click() { .Filter(show) }
+            d.text(label)
+        }
+    }
+}
+
+/// Shows a widget for ever, and lets each action it finishes with change the model.
+fn acting(mut ui: concur.Ui, model: concur.Wire<Model>, widget: (mut concur.Ui) -> Option<Action>) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let action = widget(mut ui)?
+        ui.update(model) { m => m.update(action) }
+    }
+}
+
+fn toggle_all(mut ui: concur.Ui, m: Model) -> Option<Action> {
+    ui.input { d =>
+        d.class("toggle-all")
+        d.kind("checkbox")
+        d.aria_label("Mark all as done")
+        d.checked(m.left() == 0)
+        d.on_check { yes => .TickAll(yes) }
+    }
+}
+
+fn controls(mut ui: concur.Ui, m: Model) -> Option<Action> {
+    ui.footer { d =>
+        d.class("footer")
+        d.span { d =>
+            d.class("todo-count")
+            d.strong { d => d.int(m.left().to_i64()) }
+            d.text(if m.left() == 1 { " item left" } else { " items left" })
+        }
+        d.ul { d =>
+            d.class("filters")
+            filter(mut d, m, .All, "All", "#/")
+            filter(mut d, m, .Active, "Active", "#/active")
+            filter(mut d, m, .Completed, "Completed", "#/completed")
+        }
+        if m.left() < m.entries.len() {
+            d.button_with { d =>
+                d.class("clear-completed")
+                d.on_click() { .ClearDone }
+                d.text("Clear completed (${m.entries.len() - m.left()})")
+            }
+        }
+    }
+}
+
+fn info(mut d: concur.Node<()>) {
+    d.footer { d =>
+        d.class("info")
+        d.p { d => d.text("Double-click to edit a todo") }
+        d.p { d =>
+            d.text("Written for Concur by ")
+            d.a { d => d.href("https://github.com/ajnsit"); d.text("Anupam Jain") }
+        }
+        d.p { d =>
+            d.text("Part of ")
+            d.a { d => d.href("https://todomvc.com"); d.text("TodoMVC") }
+        }
+    }
+}
+
+/// The model is in a wire. The view watches it, so an entry that is being edited stays that way
+/// when something else changes.
+pub fn todomvc(mut ui: concur.Ui) -> Option<()> {
+    ui.local(Model {}) { ui, model =>
+        ui.watch(model) { ui, m =>
+            ui.div { d =>
+                d.class("todomvc-wrapper")
+                d.section { d =>
+                    d.class("todoapp")
+                    d.header { d =>
+                        d.class("header")
+                        d.h1 { d => d.text("todos") }
+                        d.add { ui => acting(mut ui, model) { ui => .Some(.Add(new_title(mut ui)?)) } }
+                    }
+                    if !m.entries.is_empty() {
+                        d.section { d =>
+                            d.class("main")
+                            d.add { ui => acting(mut ui, model) { ui => toggle_all(mut ui, m) } }
+                            d.ul { d =>
+                                d.class("todo-list")
+                                for e in m.entries {
+                                    let shown = match m.show { .All => true, .Active => !e.done, .Completed => e.done }
+                                    if shown { d.add_keyed(e.id) { ui => acting(mut ui, model) { ui => entry(mut ui, e) } } }
+                                }
+                            }
+                        }
+                        d.add { ui => acting(mut ui, model) { ui => controls(mut ui, m) } }
+                    }
+                }
+                info(mut d)
+            }
+        }
+    }
+}
+
+fn new_title(mut ui: concur.Ui) -> Option<str> {
+    ui.loop_state("") { ui, draft =>
+        ui.input { d =>
+            d.class("new-todo")
+            d.placeholder("What needs to be done?")
+            d.aria_label("New todo")
+            d.value(draft)
+            d.on_input { text => .Next(text.clone()) }
+            d.on("keydown") { k => if k.key == "Enter" && draft.trim() != "" { .Some(.Done(draft.trim())) } else { .None } }
+        }
+    }
+}
+
+fn type_new(mut page: concur.Page, title: str) {
+    page.input(".new-todo", title)
+    page.key(".new-todo", "Enter")
+}
+
+test "todos can be added, ticked, filtered and cleared" {
+    let page = concur.Page.open(todomvc)
+    assert page.count(".main") == 0
+    type_new(mut page, "  Buy milk ")
+    type_new(mut page, "   ")
+    type_new(mut page, "Bake bread")
+    assert page.count(".todo-list li") == 2
+    assert page.text_of("label") == "Buy milk"
+    assert page.text_of(".todo-count") == "2 items left"
+    page.check(".toggle", true)
+    assert page.text_of(".todo-count") == "1 item left"
+    page.click("Active")
+    assert page.text_of(".todo-list") == "Bake bread"
+    page.click("Completed")
+    assert page.text_of(".todo-list") == "Buy milk"
+    page.click("All")
+    page.click("Clear completed (1)")
+    assert page.count(".todo-list li") == 1
+    page.check(".toggle-all", true)
+    assert page.count("li.completed") == 1
+    page.click(".destroy")
+    assert page.count(".main") == 0
+}
+
+test "a todo is edited in place, and keeps its state when others change" {
+    let page = concur.Page.open(todomvc)
+    type_new(mut page, "one")
+    type_new(mut page, "two")
+    let _ = page.send("label", 1, "dblclick", concur.Event.none())
+    page.input(".edit", "zwei")
+    page.click(".destroy")
+    assert page.count("li.editing") == 1
+    assert page.attr(".edit", "value") == "zwei"
+    page.key(".edit", "Enter")
+    assert page.text_of(".todo-list") == "zwei"
+    let _ = page.send("label", 0, "dblclick", concur.Event.none())
+    page.input(".edit", "drei")
+    page.key(".edit", "Escape")
+    assert page.text_of(".todo-list") == "zwei"
+    let _ = page.send("label", 0, "dblclick", concur.Event.none())
+    page.input(".edit", " ")
+    let _ = page.send(".edit", 0, "blur", concur.Event.none())
+    assert page.count(".main") == 0
+}

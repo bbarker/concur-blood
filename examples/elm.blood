@@ -1,0 +1,53 @@
+/// The Elm architecture: a state, messages, and an update.
+namespace examples.elm
+
+struct Form { name: str, remember_me: bool }
+
+enum Message { Name(str), RememberMe(bool), Submit }
+
+/// Shows the form until it is submitted, and finishes with what was filled in.
+fn form(mut ui: concur.Ui, init: Form) -> Option<Form> {
+    ui.loop_state(init.clone()) { ui, form =>
+        // The view.
+        let message = ui.div { d =>
+            d.input { d =>
+                d.kind("text")
+                d.aria_label("Name")
+                d.value(form.name)
+                d.on_input { s => Message.Name(s.clone()) }
+            }
+            d.input { d =>
+                d.kind("checkbox")
+                d.aria_label("Remember me")
+                d.checked(form.remember_me)
+                d.on_check { yes => .RememberMe(yes) }
+            }
+            d.button("Submit") { .Submit }
+        }?
+        // The update.
+        .Some(match message {
+            .Name(s) => .Next(Form { name: s.clone(), remember_me: form.remember_me }),
+            .RememberMe(b) => .Next(Form { name: form.name.clone(), remember_me: b }),
+            .Submit => .Done(form.clone()),
+        })
+    }
+}
+
+pub fn elm(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(Form { name: "Anonymous", remember_me: false }) { ui, now =>
+        ui.div { d =>
+            d.text("Your name was set to \"${now.name}\". You also requested that we ${if now.remember_me { "" } else { "don't " }}remember you.")
+            d.add { ui => form(mut ui, now) }
+        }
+    }
+}
+
+test "the form is only taken over when it is submitted" {
+    let page = concur.Page.open(elm)
+    page.input("[type=text]", "Ada")
+    page.check("[type=checkbox]", true)
+    assert page.text().starts_with("Your name was set to \"Anonymous\". You also requested that we don't remember you.")
+    page.click("Submit")
+    assert page.text().starts_with("Your name was set to \"Ada\". You also requested that we remember you.")
+    assert page.attr("[type=text]", "value") == "Ada"
+}

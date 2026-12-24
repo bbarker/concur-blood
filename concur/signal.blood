@@ -111,6 +111,77 @@ pub fn Sig.loop_s<A: std.Clone + std.Storable>(mut s: Sig, move init: A, body: (
     now
 }
 
+/// Runs a widget once and drops its result. It runs again when a signal before it changes. As
+/// nothing else depends on it, a loop around it does not go round when it is done. Concur's
+/// `fireOnce_`.
+pub fn Sig.fire(mut s: Sig, widget: (mut Ui) -> Option<()>) {
+    s.display { ui =>
+        widget(mut ui)?
+        ui.never()
+    }
+}
+
+/// `before` until the widget has finished, and `then` made from its result afterwards. The widget
+/// runs once. Concur's `justEffect`.
+pub fn Sig.just_effect<A: std.Clone + std.Storable, B>(
+    mut s: Sig, move before: B, widget: (mut Ui) -> Option<A>, then: (mut Sig, A) -> B,
+) -> B {
+    match s.fire_once(widget) { .Some(a) => then(mut s, a), .None => move before }
+}
+
+/// A [[Sig.loop_s]] that ends: it goes round for as long as `body` says `.Next`, and is `.Some`
+/// once it says `.Done`. Concur's `stateLoopS`.
+pub fn Sig.state_loop<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut s: Sig, move init: S, body: (mut Sig, S) -> Loop<S, A>,
+) -> Option<A> {
+    let up = s.ui.enter(s.ui.scopes[s.ui.scope].seen)
+    let scope = s.ui.scope
+    if s.ui.scopes[scope].cell == EMPTY {
+        let first: Loop<S, A> = .Next(move init)
+        s.ui.scopes[scope].cell = s.ui.put(move first)
+    }
+    let cell = s.ui.scopes[scope].cell
+    let now: Loop<S, A> = s.ui.borrow(cell)
+    let result: Option<A> = .None
+    loop {
+        let from = s.ui.out.len()
+        let fired = s.ui.fired
+        let next: Loop<S, A> = match now {
+            .Next(state) => body(mut s, state),
+            .Done(a) => {
+                result = .Some(a.clone())
+                break
+            }
+        }
+        if s.ui.fired == fired {
+            if next is .Done(a) { result = .Some(a.clone()) }
+            break
+        }
+        now = next.clone()
+        s.ui.rewind(from)
+        s.ui.wipe(scope)
+        s.ui.trim(up, s.ui.scopes[up].seen)
+    }
+    s.ui.give_back(cell, move now)
+    s.ui.leave(up)
+    result
+}
+
+/// Shows a looping signal until it is `.Done`, and finishes with that. Concur's `demandLoop`.
+pub fn Ui.demand_loop<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: S, body: (mut Sig, S) -> Loop<S, A>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let s = Sig { ui: std.mem.replace(mut ui, Ui.hollow()) }
+    let result = s.state_loop(move init, body)
+    let Sig { ui: back } = move s
+    ui = move back
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
 /// Folds each value of a signal, the first one included, into a running result.
 pub fn Sig.foldp<A, B: std.Clone + std.Storable>(
     mut s: Sig, move init: B, signal: (mut Sig) -> A, fold: (B, A) -> B,

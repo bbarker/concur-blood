@@ -1,0 +1,55 @@
+/// A menu that opens in place, made without any state: which part is open is where the widget is.
+namespace examples.menu
+
+struct Group { heading: str, items: Vec<str> }
+
+fn groups() -> Vec<Group> {
+    [
+        Group { heading: "Fruits", items: ["Apple", "Banana"] },
+        Group { heading: "Veggies", items: ["Tomato", "Potato"] },
+        Group { heading: "Colors", items: ["Red", "Green", "Blue", "White", "Orange"] },
+    ]
+}
+
+enum Clicked { Open(u64), Item(str) }
+
+/// Shows the headings, with the items of the group that is open, until an item is clicked.
+fn menu(mut ui: concur.Ui, groups: Vec<Group>) -> Option<str> {
+    ui.loop_state(groups.len()) { ui, open =>
+        let clicked = ui.orr { d =>
+            for i in 0..groups.len() {
+                d.div { d =>
+                    d.class("menu")
+                    if i != open {
+                        d.button(groups[i].heading) { Clicked.Open(i) }
+                    } else {
+                        for item in groups[i].items { d.button(item) { .Item(item.clone()) } }
+                    }
+                }
+            }
+        }?
+        .Some(match clicked { .Open(i) => .Next(i), .Item(item) => .Done(item.clone()) })
+    }
+}
+
+pub fn menu_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let picked = menu(mut ui, groups())?
+        ui.div { d =>
+            d.text("You picked - $picked ")
+            d.button("Restart") { () }
+        }
+    }
+}
+
+test "one group is open at a time" {
+    let page = concur.Page.open(menu_demo)
+    page.click("Veggies")
+    assert page.text() == "Fruits Tomato Potato Colors"
+    page.click("Colors")
+    assert page.text() == "Fruits Veggies Red Green Blue White Orange"
+    page.click("Blue")
+    assert page.text() == "You picked - Blue  Restart"
+    page.click("Restart")
+    assert page.count("button") == 3
+}

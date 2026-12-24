@@ -1,0 +1,29 @@
+/// Was a bug once: two widgets race, and the first one ends with an effect.
+namespace examples.bug
+
+fn effect(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Button")?
+    ui.log("EFFECT")
+}
+
+pub fn bug(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.add(effect)
+        d.button("Query") { () }
+    }?
+    ui.text("false")
+}
+
+test "the effect happens, and the race is over" {
+    let page = concur.Page.open(bug)
+    page.click("Button")
+    assert page.told() == ["log EFFECT"]
+    assert page.text() == "false"
+}
+
+test "the other one wins without the effect" {
+    let page = concur.Page.open(bug)
+    page.click("Query")
+    assert page.told().is_empty()
+    assert page.text() == "false"
+}

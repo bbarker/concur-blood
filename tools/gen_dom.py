@@ -100,7 +100,7 @@ def element_fns(tag, fn, svg):
 /// An {what} element as a step: shows its {body} until one of them finishes.
 pub fn Ui.{fn}<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> {{ ui.element({n}, body) }}
 /// An {what} element.
-pub fn Node.{fn}<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) {{ n.element({n}, body) }}
+pub fn Node.{fn}<A: std.Storable>(mut n: Node<A>, body: (mut Node<A>) -> ()) {{ n.element({n}, body) }}
 /// An {what} element around signals.
 pub fn Sig.{fn}<A>(mut s: Sig, body: (mut Sig) -> A) -> A {{ s.element({n}, body) }}
 """
@@ -124,21 +124,21 @@ for tag in SVG:
 for attr, fn, doc in ATTRS:
     out.append(f"""
 /// {doc}
-pub fn Node.{fn}<A>(mut n: Node<A>, value: str) {{ n.put_attr({atom(attr)}, value) }}
+pub fn Node.{fn}<A: std.Storable>(mut n: Node<A>, value: str) {{ n.put_attr({atom(attr)}, value) }}
 /// {doc}
 pub fn Sig.{fn}(mut s: Sig, value: str) {{ s.ui.put_attr({atom(attr)}, value) }}
 """)
 for attr in OTHER_ATTRS:
     out.append(f"""
 /// The `{attr}` attribute.
-pub fn Node.{snake(attr)}<A>(mut n: Node<A>, value: str) {{ n.put_attr({atom(attr)}, value) }}
+pub fn Node.{snake(attr)}<A: std.Storable>(mut n: Node<A>, value: str) {{ n.put_attr({atom(attr)}, value) }}
 /// The `{attr}` attribute.
 pub fn Sig.{snake(attr)}(mut s: Sig, value: str) {{ s.ui.put_attr({atom(attr)}, value) }}
 """)
 for attr, fn, doc in FLAGS:
     out.append(f"""
 /// {doc}
-pub fn Node.{fn}<A>(mut n: Node<A>, yes: bool) {{ if yes {{ n.put_attr({atom(attr)}, "") }} }}
+pub fn Node.{fn}<A: std.Storable>(mut n: Node<A>, yes: bool) {{ if yes {{ n.put_attr({atom(attr)}, "") }} }}
 /// {doc}
 pub fn Sig.{fn}(mut s: Sig, yes: bool) {{ if yes {{ s.ui.put_attr({atom(attr)}, "") }} }}
 """)
@@ -146,8 +146,8 @@ for event, fn, doc in EVENTS:
     flags = "F_PREVENT" if event == "submit" else "0"
     out.append(f"""
 /// Finishes with `value` when the element is {doc}.
-pub fn Node.on_{fn}<A>(mut n: Node<A>, value: () -> A) {{
-    if n.ui.fires(n.won.is_some(), {atom(event)}, {flags}) {{ n.won = .Some(value()) }}
+pub fn Node.on_{fn}<A: std.Storable>(mut n: Node<A>, value: () -> A) {{
+    if n.ui.fires(n.won.is_some(), {atom(event)}, {flags}) {{ n.won = .Some(made_by(value)) }}
 }}
 """)
 for a in OTHER_ATTRS + PROPS + OTHER_EVENTS:

@@ -1,0 +1,72 @@
+/// Fetches posts from Reddit. Each list can be fetched on its own.
+namespace examples.ajax
+
+const SUBREDDITS: [str; 4] = ["programming", "purescript", "haskell", "javascript"]
+
+@derive(std.Json)
+struct Post { title: str }
+@derive(std.Json)
+struct Child { data: Post }
+@derive(std.Json)
+struct Children { children: Vec<Child> }
+@derive(std.Json)
+struct Listing { data: Children }
+
+fn titles(json: str) -> Result<Vec<str>, str> {
+    let listing: Result<Listing, std.json.Bad> = try std.json.decode<Listing>(json)
+    match listing {
+        .Ok(listing) => {
+            let titles: Vec<str> = []
+            for child in listing.data.children { if titles.len() < 5 { titles.push(child.data.title.clone()) } }
+            .Ok(titles)
+        }
+        .Err(bad) => .Err(bad.format()),
+    }
+}
+
+fn posts(mut ui: concur.Ui, subreddit: str) -> Option<()> {
+    ui.button("Fetch posts")?
+    ui.forever(()) { ui, _ =>
+        ui.log("Fetching posts from subreddit - $subreddit")?
+        let url = "https://www.reddit.com/r/$subreddit.json"
+        let answer = ui.orr { d =>
+            d.text("Loading...")
+            d.add { ui => ui.fetch(url) }
+        }?
+        let found: Result<Vec<str>, str> = match answer { .Ok(json) => titles(json), .Err(problem) => .Err("GET $url failed: $problem") }
+        ui.div { d =>
+            d.div { d => match found {
+                .Ok(titles) => for title in titles { d.div { d => d.text(title) } },
+                .Err(problem) => d.text("Error: $problem"),
+            } }
+            d.div { d => d.button("Refresh") { () } }
+        }
+    }
+}
+
+pub fn ajax(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.p { d => d.text("Click button to fetch posts from reddit") }
+        for subreddit in SUBREDDITS {
+            d.div { d =>
+                d.h4 { d => d.text("/r/$subreddit") }
+                d.add { ui => posts(mut ui, subreddit) }
+            }
+        }
+    }
+}
+
+test "posts are shown when they arrive, and problems are too" {
+    let page = concur.Page.open(ajax)
+    page.click_nth("Fetch posts", 2)
+    assert page.text().contains("/r/haskell Loading...")
+    assert page.waiting() == ["fetch https://www.reddit.com/r/haskell.json"]
+    page.answer("fetch", "{\"kind\": \"Listing\", \"data\": {\"children\": [{\"data\": {\"id\": \"1\", \"title\": \"Monads\"}}, {\"data\": {\"id\": \"2\", \"title\": \"Arrows\"}}]}}")
+    assert page.text().contains("/r/haskell Monads Arrows Refresh")
+    page.click("Refresh")
+    page.fail_call("fetch", "403 Blocked")
+    assert page.text().contains("Error: GET https://www.reddit.com/r/haskell.json failed: 403 Blocked")
+    page.click("Refresh")
+    page.answer("fetch", "<html>")
+    assert page.text().contains("Error: ")
+}

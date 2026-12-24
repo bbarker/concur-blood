@@ -1,0 +1,126 @@
+/// A little figure that walks and jumps with the arrow keys. Upstream it is Mario.
+namespace examples.jumper
+
+struct Figure {
+    x: f64
+    y: f64
+    vx: f64
+    vy: f64
+    left: bool
+    /// When it was drawn last, in milliseconds.
+    time: u64
+    keys: str
+    /// The size of the window.
+    size: (u64, u64)
+}
+
+const ARROWS: str = "ArrowLeft ArrowRight ArrowUp"
+
+enum Happened { Tick(u64), Keys(str), Resized((u64, u64)) }
+
+/// How wide the field is.
+fn Figure.width(f: Figure) -> f64 {
+    let window = f.size.0.to_f64()
+    if window < 320.0 { 280.0 } else if window > 640.0 { 600.0 } else { window - 40.0 }
+}
+
+fn Figure.step(mut f: Figure, now: u64) {
+    // After a pause, go on as if nothing happened.
+    let dt = if f.time == 0 || now < f.time || now - f.time > 100 { 0.016 } else { (now - f.time).to_f64() / 1000.0 }
+    f.time = now
+    let left = f.keys.contains("ArrowLeft")
+    let right = f.keys.contains("ArrowRight")
+    f.vx = if left == right { 0.0 } else if left { -150.0 } else { 150.0 }
+    if left != right { f.left = left }
+    if f.y > 0.0 { f.vy -= dt * 900.0 } else { f.vy = if f.keys.contains("ArrowUp") { 330.0 } else { 0.0 } }
+    f.x += dt * f.vx
+    f.y += dt * f.vy
+    if f.y < 0.0 { f.y = 0.0 }
+    // What leaves on one side comes back on the other.
+    if f.x < 0.0 { f.x += f.width() }
+    if f.x > f.width() { f.x -= f.width() }
+}
+
+fn Figure.does(f: Figure) -> str { if f.y > 0.0 { "jumps" } else if f.vx != 0.0 { "walks" } else { "stands" } }
+
+fn draw(mut d: concur.Node<Happened>, f: Figure) {
+    let width = f.width()
+    d.svg { d =>
+        d.class("jumper")
+        d.role("img")
+        d.aria_label("A figure that ${f.does()}")
+        d.width("${width.to_u64()}")
+        d.height("140")
+        d.svg_rect { d =>
+            d.width("100%")
+            d.height("120")
+            d.fill("#bfe3ff")
+        }
+        d.svg_rect { d =>
+            d.y("120")
+            d.width("100%")
+            d.height("20")
+            d.fill("#6b9a3f")
+        }
+        d.svg_g { d =>
+            let x = f.x.to_i64()
+            let y = 120 - f.y.to_i64()
+            d.transform("translate($x $y) scale(${if f.left { "-1" } else { "1" }} 1)")
+            // The legs swing while it walks.
+            let swing = if f.vx != 0.0 && f.y == 0.0 && f.time / 120 % 2 == 0 { "M-3 -10 L-7 0 M3 -10 L7 0" } else { "M-3 -10 L-3 0 M3 -10 L3 0" }
+            d.svg_path { d =>
+                d.d(swing)
+                d.stroke("#2b3a67")
+                d.stroke_width("5")
+            }
+            d.svg_rect { d => d.x("-8"); d.y("-24"); d.width("16"); d.height("16"); d.rx("4"); d.fill("#e07a2f") }
+            d.svg_circle { d => d.cy("-31"); d.r("8"); d.fill("#f3cfa5") }
+            d.svg_path { d => d.d("M-9 -33 a9 9 0 0 1 18 0 h5 v2 h-23 z"); d.fill("#2f8f83") }
+            d.svg_circle { d => d.cx("4"); d.cy("-30"); d.r("1.5"); d.fill("#222") }
+        }
+    }
+}
+
+pub fn jumper(mut ui: concur.Ui) -> Option<()> {
+    let start = Figure { x: 40.0, y: 0.0, vx: 0.0, vy: 0.0, left: false, time: 0, keys: "", size: (0, 0) }
+    ui.forever(move start) { ui, f =>
+        let happened = ui.div { d =>
+            draw(mut d, f)
+            d.p { d => d.text("Walk and jump with the arrow keys.") }
+            d.add { ui => .Some(.Tick(ui.next_frame()?)) }
+            d.add { ui => .Some(.Keys(ui.keys_held(ARROWS, f.keys)?)) }
+            d.add { ui => .Some(.Resized(ui.window_size(f.size)?)) }
+        }?
+        let next = f.clone()
+        match happened {
+            .Tick(now) => next.step(now),
+            .Keys(keys) => next.keys = keys.clone(),
+            .Resized(size) => next.size = size,
+        }
+        .Some(next)
+    }
+}
+
+test "the figure walks, jumps and lands" {
+    let page = concur.Page.open(jumper)
+    page.answer("window-size", "1024 768")
+    assert page.attr("svg:svg", "width") == "600"
+    assert page.attr("svg:svg", "aria-label") == "A figure that stands"
+    page.answer("held", "ArrowLeft")
+    let time: u64 = 1000
+    page.answer("frame", "$time")
+    assert page.attr("svg:svg", "aria-label") == "A figure that walks"
+    assert page.attr("svg:g", "transform").ends_with("scale(-1 1)")
+    page.answer("held", "ArrowUp")
+    for _ in 0..10 {
+        time += 16
+        page.answer("frame", "$time")
+    }
+    assert page.attr("svg:svg", "aria-label") == "A figure that jumps"
+    page.answer("held", "")
+    for _ in 0..80 {
+        time += 16
+        page.answer("frame", "$time")
+    }
+    assert page.attr("svg:svg", "aria-label") == "A figure that stands"
+}

@@ -1,0 +1,16 @@
+/// A button that counts how often it was clicked.
+namespace examples.hello
+
+pub fn hello(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0i64) { ui, count =>
+        ui.div { d => d.button("For the $count time, hello sailor!") { count + 1 } }
+    }
+}
+
+test "the button counts" {
+    let page = concur.Page.open(hello)
+    assert page.html() == "<div><button>For the 0 time, hello sailor!</button></div>"
+    page.click("button")
+    page.click("button")
+    assert page.text() == "For the 2 time, hello sailor!"
+}

@@ -1,0 +1,81 @@
+/// The tree of headings once more, made of signals. Every part always has a current value, so
+/// there are no messages to pass up.
+namespace examples.edit_headings_signals
+
+struct Tree { title: str, children: Vec<Tree> }
+
+fn leaf(title: str) -> Tree { Tree { title: title.clone(), children: [] } }
+
+fn test_tree() -> Tree {
+    Tree {
+        title: "Double click to edit me",
+        children: [
+            leaf("Or use the \"delete\" button to delete me"),
+            leaf("Or use the \"new\" button to add a sub node"),
+        ],
+    }
+}
+
+fn editable_title(mut s: concur.Sig, title: str) -> str {
+    s.step(title.clone()) { ui, now =>
+        ui.h5 { d =>
+            d.on_double_click() { () }
+            d.text(now)
+        }?
+        let edited = ui.div { d =>
+            d.add { ui => ui.text_field(now, now) }
+            d.button("Cancel") { now.clone() }
+        }?
+        .Some(if edited == "" { now.clone() } else { edited })
+    }
+}
+
+/// Becomes true when the button is clicked.
+fn clicked(mut s: concur.Sig, label: str) -> bool { s.fire_once({ ui => ui.button(label) }).is_some() }
+
+/// The children that are left. Blood cannot link a function that calls itself from one of its own
+/// closures, so this part of [[tree_view]] has a function of its own.
+fn children_view(mut s: concur.Sig, children: Vec<Tree>) -> Vec<Tree> {
+    let kept: Vec<Tree> = []
+    for child in children { if tree_view(mut s, child) is .Some(now) { kept.push(now) } }
+    kept
+}
+
+/// The tree as it is now, or `.None` once it is deleted.
+fn tree_view(mut s: concur.Sig, tree: Tree) -> Option<Tree> {
+    s.li { s =>
+        let title = editable_title(mut s, tree.title)
+        if clicked(mut s, "Delete") {
+            .None
+        } else {
+            let before = tree.children.clone()
+            if clicked(mut s, "New") { let _ = try before.insert(0, leaf("New Heading")) }
+            let children = s.ul { s => children_view(mut s, before) }
+            .Some(Tree { title, children })
+        }
+    }
+}
+
+pub fn edit_headings_signals(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.ul { s =>
+            s.loop_s(Option.Some(test_tree())) { s, tree => match tree { .Some(tree) => tree_view(mut s, tree), .None => .None } }
+        }
+    }
+}
+
+test "the tree made of signals changes in the same way" {
+    let page = concur.Page.open(edit_headings_signals)
+    let _ = page.send("h5", 0, "dblclick", concur.Event.none())
+    page.input("input", "Fruit")
+    page.key("input", "Enter")
+    assert page.text_of("h5") == "Fruit"
+    page.click_nth("New", 0)
+    page.click_nth("New", 1)
+    assert page.count("li") == 5
+    assert page.count("li li li") == 1
+    page.click_nth("Delete", 1)
+    assert page.count("li") == 3
+    page.click("Delete")
+    assert page.count("li") == 0
+}

@@ -1,0 +1,96 @@
+/// A calculator that wants the operator last: `5 ⏎ 3 -` is 2.
+///
+/// The buttons are shown in one place and their clicks are dealt with in another. A remote
+/// carries them across.
+namespace examples.calc
+
+@derive(Copy)
+enum Key { Plus, Minus, Times, Div, Enter, Clear, Digit(i64) }
+
+fn buttons(mut ui: concur.Ui) -> Option<Key> {
+    let rows: [[(str, Key); 4]; 4] = [
+        [("7", .Digit(7)), ("8", .Digit(8)), ("9", .Digit(9)), ("/", .Div)],
+        [("4", .Digit(4)), ("5", .Digit(5)), ("6", .Digit(6)), ("*", .Times)],
+        [("1", .Digit(1)), ("2", .Digit(2)), ("3", .Digit(3)), ("-", .Minus)],
+        [("0", .Digit(0)), ("⏎", .Enter), ("C", .Clear), ("+", .Plus)],
+    ]
+    ui.table { d =>
+        d.tbody { d =>
+            for row in rows { d.tr { d => for (label, key) in row { d.td { d => d.button(label) { key } } } } }
+        }
+    }
+}
+
+/// Works out one key. The number being typed is the last on the stack. Returns what to show.
+@overflow(wrap)
+fn press(mut stack: Vec<i64>, key: Key) -> i64 {
+    match key {
+        .Clear => {
+            stack.clear()
+            return 0
+        }
+        .Enter => {
+            stack.push(0)
+            return 0
+        }
+        .Digit(d) => {
+            let n = stack.pop() ?? 0
+            stack.push(n * 10 + d)
+            return n * 10 + d
+        }
+        _ => {}
+    }
+    if stack.len() < 2 { return 0 }
+    let y = stack.pop() ?? 0
+    let x = stack.pop() ?? 0
+    let n = match key {
+        .Plus => x + y,
+        .Minus => x - y,
+        .Times => x * y,
+        _ => if y == 0 { 0 } else if y == -1 { 0 - x } else { x / y },
+    }
+    stack.push(n)
+    n
+}
+
+struct Display { stack: Vec<i64>, shows: str }
+
+/// Shows the result of the keys that `keys` finishes with.
+fn display(mut ui: concur.Ui, keys: (mut concur.Ui) -> Option<Key>) -> Option<()> {
+    let start = Display { stack: [], shows: "This display is controlled by other widgets. GO AHEAD. PRESS A BUTTON." }
+    ui.forever(move start) { ui, now =>
+        let key = ui.orr { d =>
+            d.text(now.shows)
+            d.add(keys)
+        }?
+        let stack = now.stack.clone()
+        let result = press(mut stack, key)
+        .Some(Display { stack, shows: "$result" })
+    }
+}
+
+pub fn calc(mut ui: concur.Ui) -> Option<()> {
+    ui.remote { ui, remote: concur.Remote<Key> =>
+        ui.orr { d =>
+            d.add { ui => display(mut ui) { ui => ui.yielded(remote) } }
+            d.div { d =>
+                d.style("background: beige; width: fit-content")
+                d.add { ui => ui.forever(()) { ui, _ => ui.render(remote, buttons) } }
+            }
+        }
+    }
+}
+
+fn type_in(mut page: concur.Page, keys: str) -> str {
+    for key in keys.split(" ") { page.click(key) }
+    let all = page.text()
+    all[..all.find(" ") ?? all.len()].clone()
+}
+
+test "the calculator works out what is typed" {
+    let page = concur.Page.open(calc)
+    assert type_in(mut page, "1 2 ⏎ 3 *") == "36"
+    assert type_in(mut page, "⏎ 6 -") == "30"
+    assert type_in(mut page, "⏎ 0 /") == "0"
+    assert type_in(mut page, "C +") == "0"
+}

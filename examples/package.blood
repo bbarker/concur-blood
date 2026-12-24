@@ -1,0 +1,5 @@
+Package {
+    name: "examples"
+    deps: [Dep { name: "concur" }]
+    caps: []
+}

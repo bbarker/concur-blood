@@ -1,0 +1,24 @@
+/// Counts clicks anywhere on the page, and one more each second.
+namespace examples.click_counter
+
+pub fn click_counter(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0u64) { ui, clicks =>
+        ui.div { d =>
+            // Counts up when a second goes by without a click.
+            d.add { ui => ui.delay(1000)?; .Some(clicks + 1) }
+            // A click on the button is a click on the page too, so it counts for eleven.
+            d.button("Increment by 10") { clicks + 10 }
+            d.add { ui => ui.page_click()?; .Some(clicks + 1) }
+            d.div { d => d.text("$clicks clicks") }
+        }
+    }
+}
+
+test "time, the button and the page all count" {
+    let page = concur.Page.open(click_counter)
+    page.answer("delay", "")
+    page.answer("click", "")
+    page.click("button")
+    assert page.text_of("div div") == "12 clicks"
+    assert page.waiting() == ["delay 1000", "click "]
+}

@@ -1,0 +1,178 @@
+/// Keeps the best time for each of ten bosses in a video game. Upstream it is made for Kirby Super
+/// Star Ultra.
+///
+/// Note what is *not* in a state here: which menu is open is simply where the widget is.
+namespace examples.splits
+
+/// `times` holds the time for each boss, in hundredths of a second.
+struct Run { last: u64, times: Vec<Option<u64>> }
+
+fn no_times() -> Vec<Option<u64>> {
+    let times: Vec<Option<u64>> = []
+    for _ in 0..10 { times.push(.None) }
+    times
+}
+
+/// `m:s:c`.
+fn show_time(t: u64) -> str { "${t / 6000}:${t / 100 % 60}:${t % 100}" }
+
+fn show_change(now: u64, best: u64) -> str {
+    if now < best { "-${show_time(best - now)}" } else if now > best { "+${show_time(now - best)}" } else { "0:0:0" }
+}
+
+fn read_time(text: str) -> Option<u64> {
+    let parts: Vec<u64> = []
+    for part in text.split(":") {
+        let n: Option<u64> = try std.text.parse_u64(part)
+        parts.push(n?)
+    }
+    if parts.len() != 3 || parts[0] > 999 { return .None }
+    .Some(parts[0] * 6000 + parts[1] * 100 + parts[2])
+}
+
+/// A button for each choice. Finishes with the place of the one that is clicked.
+fn menu(mut ui: concur.Ui, labels: Vec<str>) -> Option<u64> {
+    ui.orr { d =>
+        for i in 0..labels.len() {
+            d.div { d =>
+                d.button_with { d =>
+                    d.class("menubutton")
+                    d.on_click() { i }
+                    d.text(labels[i])
+                }
+            }
+        }
+    }
+}
+
+/// The table of best times. During a run there is a column that compares them.
+fn stats<A: std.Storable>(mut d: concur.Node<A>, best: Vec<Option<u64>>, run: Option<Vec<Option<u64>>>) {
+    d.td { d =>
+        d.table { d =>
+            d.tbody { d =>
+                let sum: u64 = 0
+                for i in 0..10 {
+                    if i == 6 { d.tr { d => d.td { d => d.hr { _ => {} } } } }
+                    if best[i] is .Some(t) { sum += t }
+                    d.tr { d =>
+                        d.td { d => d.text("Boss ${i + 1}") }
+                        d.td { d => d.text(match best[i] { .Some(t) => show_time(t), .None => "(none)" }) }
+                        d.td { d => if run is .Some(times) {
+                            d.text(match times[i] { .Some(t) => show_change(t, best[i] ?? 0), .None => "(none)" })
+                        } }
+                    }
+                }
+                d.tr { d => d.td { d => d.hr { _ => {} } } }
+                d.tr { d =>
+                    d.td { d => d.text("Sum of best:") }
+                    d.td { d => d.text(show_time(sum)) }
+                }
+            }
+        }
+    }
+}
+
+/// Asks for a time until it can be read, or `.None` when that is cancelled.
+fn enter_time(mut ui: concur.Ui, boss: u64) -> Option<Option<u64>> {
+    ui.orr { d =>
+        d.div { d => d.text("Entering time for: Boss ${boss + 1}") }
+        d.div { d => d.text("XXX:YY:ZZ, where XXX is minutes, YY is seconds, and ZZ is hundredths of a second") }
+        d.div { d => d.add { ui => ui.retry_until({ t => t.is_some() }) { ui => .Some(read_time(ui.text_field("", "0:00:00")?)) } } }
+        d.div { d => d.button("Cancel") { .None } }
+    }
+}
+
+/// One choice from the menu of a run. `.Done` ends the run.
+fn run_menu(mut ui: concur.Ui, run: Run) -> Option<concur.Loop<Run, Run>> {
+    let choice = menu(mut ui, ["Enter Time", "Cancel Run (& save new bests)", "Quit Run (& undo bests)"])?
+    if choice == 1 { return .Some(.Done(run.clone())) }
+    if choice == 2 { return .Some(.Done(Run { last: 0, times: no_times() })) }
+    let left: Vec<u64> = []
+    for i in 0..10 { if run.times[i].is_none() { left.push(i) } }
+    // The first six can be fought in any order.
+    let boss = left[0]
+    if boss < 6 && left.len() > 1 {
+        let labels: Vec<str> = []
+        for i in left { if i < 6 { labels.push("Boss ${i + 1}") } }
+        boss = left[menu(mut ui, labels)?]
+    }
+    let next = run.clone()
+    match enter_time(mut ui, boss)? {
+        .Some(t) => {
+            next.times[boss] = .Some(if t > run.last { t - run.last } else { 0 })
+            next.last = t
+            .Some(if left.len() == 1 { .Done(next) } else { .Next(next) })
+        }
+        .None => .Some(.Next(next)),
+    }
+}
+
+/// The two columns: the times on the left, and `right` on the right.
+fn columns<A: std.Clone + std.Storable>(mut ui: concur.Ui, best: Vec<Option<u64>>, run: Option<Vec<Option<u64>>>, right: (mut concur.Ui) -> Option<A>) -> Option<A> {
+    ui.table { d => d.tbody { d => d.tr { d =>
+        stats(mut d, best, run)
+        d.td { d => d.add(right) }
+    } } }
+}
+
+/// One run through the game. Finishes with its times.
+fn play(mut ui: concur.Ui, best: Vec<Option<u64>>) -> Option<Vec<Option<u64>>> {
+    let run: Run = ui.loop_state(Run { last: 0, times: no_times() }) { ui, run =>
+        columns(mut ui, best, .Some(run.times.clone())) { ui => run_menu(mut ui, run) }
+    }?
+    .Some(run.times)
+}
+
+/// The better of two times for each boss.
+fn better(a: Vec<Option<u64>>, b: Vec<Option<u64>>) -> Vec<Option<u64>> {
+    let times = no_times()
+    for i in 0..10 {
+        times[i] = match (a[i], b[i]) {
+            (.Some(x), .Some(y)) => .Some(if x < y { x } else { y }),
+            (.Some(x), .None) => .Some(x),
+            (.None, y) => y,
+        }
+    }
+    times
+}
+
+pub fn splits(mut ui: concur.Ui) -> Option<()> {
+    ui.loop_state<Vec<Option<u64>>, ()>(no_times()) { ui, best =>
+        let choice = columns(mut ui, best, .None) { ui => menu(mut ui, ["Start Run", "Reset Data", "Quit"]) }?
+        .Some(match choice {
+            0 => .Next(better(best, play(mut ui, best)?)),
+            1 => .Next(no_times()),
+            _ => .Done(()),
+        })
+    }?
+    ui.text("Application exited...")
+}
+
+fn enter(mut page: concur.Page, boss: str, time: str) {
+    page.click("Enter Time")
+    // The first one is in the table.
+    page.click_nth(boss, 1)
+    page.input("input", time)
+    page.key("input", "Enter")
+}
+
+test "the best time for each boss is kept" {
+    let page = concur.Page.open(splits)
+    page.click("Start Run")
+    enter(mut page, "Boss 3", "1:30:0")
+    assert page.text().contains("Boss 3 (none) +1:30:0")
+    enter(mut page, "Boss 1", "nonsense")
+    page.input("input", "2:0:50")
+    page.key("input", "Enter")
+    page.click("Cancel Run (& save new bests)")
+    assert page.text().contains("Boss 1 0:30:50")
+    assert page.text().contains("Boss 3 1:30:0")
+    assert page.text().contains("Sum of best: 2:0:50")
+    page.click("Start Run")
+    enter(mut page, "Boss 1", "0:20:0")
+    assert page.text().contains("Boss 1 0:30:50 -0:10:50")
+    page.click("Quit Run (& undo bests)")
+    assert page.text().contains("Boss 1 0:30:50")
+    page.click("Quit")
+    assert page.text() == "Application exited..."
+}

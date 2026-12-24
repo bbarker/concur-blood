@@ -1,0 +1,72 @@
+/// A page that can only be seen after logging in, as steps one after another.
+namespace examples.login
+
+struct User { login: str, name: str }
+
+fn find_user(login: str) -> Option<User> {
+    match login {
+        "admin" => .Some(User { login: "admin", name: "Admin" }),
+        "demo" => .Some(User { login: "demo", name: "Demo" }),
+        _ => .None,
+    }
+}
+
+struct Attempt { message: str = "", name: str = "" }
+
+fn log_in(mut ui: concur.Ui) -> Option<User> {
+    ui.loop_state(Attempt {}) { ui, last =>
+        let name = ui.div { d =>
+            d.div { d => d.text("Try logging in as 'demo' or 'admin'") }
+            d.div { d =>
+                d.style("color: red")
+                d.text(last.message)
+            }
+            d.div { d => d.add { ui => ui.text_field_with_button(last.name, "Enter Username", "Login") } }
+        }?
+        // This could just as well ask a server, with `ui.fetch`.
+        .Some(match find_user(name) {
+            .Some(user) => .Done(user),
+            .None => .Next(Attempt { message: "Login Failed for user '$name'", name }),
+        })
+    }
+}
+
+fn log_out(mut ui: concur.Ui, user: User) -> Option<()> {
+    ui.div { d =>
+        d.text("Logged in as ${user.login} ")
+        d.button("Logout") { () }
+    }
+}
+
+/// Shows `task` to whoever logs in, and starts again with the next user after a logout.
+fn with_user<A: std.Clone + std.Storable>(mut ui: concur.Ui, task: (mut concur.Ui, User) -> Option<A>) -> Option<A> {
+    ui.loop_state(()) { ui, _ =>
+        let user = ui.div { d =>
+            d.h1 { d => d.text("Login") }
+            d.div { d => d.add(log_in) }
+        }?
+        ui.div { d =>
+            d.h1 { d => d.text("Task") }
+            d.div { d => d.add { ui => log_out(mut ui, user)?; .Some(.Next(())) } }
+            d.div { d => d.add { ui => .Some(.Done(task(mut ui, user)?)) } }
+        }
+    }
+}
+
+pub fn login(mut ui: concur.Ui) -> Option<()> {
+    with_user(mut ui) { ui, user => ui.div { d => d.text("HELLO ${user.name}!") } }
+}
+
+test "only known users get in, and logging out goes back" {
+    let page = concur.Page.open(login)
+    page.input("input", "nobody")
+    page.click("button")
+    assert page.text().contains("Login Failed for user 'nobody'")
+    assert page.attr("input", "value") == "nobody"
+    page.input("input", "admin")
+    page.key("input", "Enter")
+    assert page.text() == "Task Logged in as admin  Logout HELLO Admin!"
+    page.click("Logout")
+    assert page.text_of("h1") == "Login"
+    assert page.attr("input", "value") == ""
+}

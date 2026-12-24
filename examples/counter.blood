@@ -1,0 +1,30 @@
+/// Two counters side by side. Each writes its value to the console when it changes.
+namespace examples.counter
+
+fn counter(mut ui: concur.Ui, init: i64) -> Option<()> {
+    ui.forever(init) { ui, count =>
+        let next = ui.div { d =>
+            d.p { d => d.text("State: $count") }
+            d.button("Increment") { count + 1 }
+            d.button("Decrement") { count - 1 }
+        }?
+        ui.log("COUNT IS NOW: $next")?
+        .Some(next)
+    }
+}
+
+pub fn counters(mut ui: concur.Ui) -> Option<()> {
+    ui.orr { d =>
+        d.add { ui => counter(mut ui, 0) }
+        d.add { ui => counter(mut ui, 100) }
+    }
+}
+
+test "each counter has its own state" {
+    let page = concur.Page.open(counters)
+    page.click_nth("Increment", 1)
+    page.click_nth("Increment", 1)
+    page.click_nth("Decrement", 0)
+    assert page.text() == "State: -1 Increment Decrement State: 102 Increment Decrement"
+    assert page.told() == ["log COUNT IS NOW: 101", "log COUNT IS NOW: 102", "log COUNT IS NOW: -1"]
+}

@@ -1,0 +1,98 @@
+/// A keypad that is worked with the arrow keys. Shows how to listen to the whole page.
+namespace examples.keyboard
+
+@derive(Copy, Eq)
+enum Key { Up, Down, Left, Right, Enter }
+
+fn Key.name(k: Key) -> str { match k { .Up => "Up", .Down => "Down", .Left => "Left", .Right => "Right", .Enter => "Enter" } }
+
+/// Where the focus goes from `from` when the arrow `arrow` is pressed.
+fn go(from: Key, arrow: Key) -> Key {
+    let opposite = match arrow { .Up => Key.Down, .Down => Key.Up, .Left => Key.Right, .Right => Key.Left, .Enter => Key.Enter }
+    if from == .Enter { arrow } else if from == opposite { .Enter } else { from }
+}
+
+fn from_browser(key: str) -> Option<Key> {
+    match key {
+        "ArrowUp" => .Some(.Up),
+        "ArrowDown" => .Some(.Down),
+        "ArrowLeft" => .Some(.Left),
+        "ArrowRight" => .Some(.Right),
+        "Enter" => .Some(.Enter),
+        _ => .None,
+    }
+}
+
+fn blank<A: std.Storable>(mut d: concur.Node<A>) { d.td { _ => {} } }
+
+fn cell<A: std.Storable>(mut d: concur.Node<A>, key: Key, focus: Key) {
+    d.td { d =>
+        d.style("width: 50px; height: 40px; text-align: center; background: ${if key == focus { "lightblue" } else { "gray" }}")
+        d.text(key.name())
+    }
+}
+
+/// Shows the keypad and lets the arrow keys move its focus. Finishes with the key that has the
+/// focus when Enter is pressed.
+fn pick_key(mut ui: concur.Ui, listening: concur.Wire<bool>, start: Key) -> Option<Key> {
+    ui.loop_state(start) { ui, focus =>
+        let pressed = ui.orr { d =>
+            d.table { d =>
+                d.tbody { d =>
+                    d.tr { d => blank(mut d); cell(mut d, .Up, focus); blank(mut d) }
+                    d.tr { d => cell(mut d, .Left, focus); cell(mut d, .Enter, focus); cell(mut d, .Right, focus) }
+                    d.tr { d => blank(mut d); cell(mut d, .Down, focus); blank(mut d) }
+                }
+            }
+            d.add { ui =>
+                ui.with(listening) { ui, on =>
+                    if on { ui.key_press("ArrowUp ArrowDown ArrowLeft ArrowRight Enter") } else { ui.never() }
+                }
+            }
+        }?
+        .Some(match from_browser(pressed) {
+            .Some(.Enter) => .Done(focus),
+            .Some(arrow) => .Next(go(focus, arrow)),
+            .None => .Next(focus),
+        })
+    }
+}
+
+pub fn keypad(mut ui: concur.Ui) -> Option<()> {
+    ui.local(false) { ui, listening =>
+        ui.orr { d =>
+            d.add { ui =>
+                ui.forever((Key.Enter, "")) { ui, last =>
+                    let key = ui.orr { d =>
+                        d.add { ui => pick_key(mut ui, listening, last.0) }
+                        d.div { d => d.text(last.1) }
+                    }?
+                    .Some((key, "You clicked: ${key.name()}"))
+                }
+            }
+            d.add { ui =>
+                ui.internalise(listening) { ui, on =>
+                    ui.button(if on { "stop listening" } else { "start listening" })?
+                    .Some(!on)
+                }
+            }
+        }
+    }
+}
+
+test "arrow keys move the focus once the keypad listens" {
+    let page = concur.Page.open(keypad)
+    assert page.waiting().is_empty()
+    page.click("start listening")
+    page.answer("key", "ArrowUp")
+    assert page.text_of("[style*=lightblue]") == "Up"
+    page.answer("key", "x")
+    page.answer("key", "ArrowLeft")
+    assert page.text_of("[style*=lightblue]") == "Up"
+    page.answer("key", "Enter")
+    assert page.text_of("div") == "You clicked: Up"
+    page.answer("key", "ArrowDown")
+    assert page.text_of("[style*=lightblue]") == "Enter"
+    page.click("stop listening")
+    assert page.waiting().is_empty()
+}

@@ -1,0 +1,127 @@
+/// A small to-do list made of signals. It is kept in the browser's storage.
+namespace examples.todos
+
+@derive(Copy, Eq)
+enum Filter { All, Active, Completed }
+
+fn Filter.name(f: Filter) -> str { match f { .All => "All", .Active => "Active", .Completed => "Completed" } }
+
+fn Filter.lets_through(f: Filter, todo: Todo) -> bool { match f { .All => true, .Active => !todo.done, .Completed => todo.done } }
+
+struct Todo { name: str, done: bool }
+
+struct Todos { filter: Filter, todos: Vec<Todo> }
+
+/// One line for each: the name, a tab, and `T` or `F`.
+fn write(todos: Vec<Todo>) -> str {
+    let out = ""
+    for todo in todos {
+        if out != "" { out.push("\n") }
+        out.push("${todo.name}\t${if todo.done { "T" } else { "F" }}")
+    }
+    out
+}
+
+fn read(text: str) -> Vec<Todo> {
+    let todos: Vec<Todo> = []
+    if text == "" { return todos }
+    for line in text.split("\n") {
+        let tab = line.find("\t") ?? line.len()
+        todos.push(Todo { name: line[..tab].clone(), done: line.ends_with("\tT") })
+    }
+    todos
+}
+
+/// A field that adds to the list.
+fn new_todo(mut s: concur.Sig, todos: Vec<Todo>) -> Vec<Todo> {
+    s.step(todos.clone()) { ui, now =>
+        let name = ui.div { d =>
+            d.add { ui => ui.retry_until({ name => name != "" }) { ui => ui.text_field("", "What do you want to do?") } }
+        }?
+        let next = now.clone()
+        next.insert(0, Todo { name, done: false }) ?? ()
+        .Some(next)
+    }
+}
+
+/// One item: tick it, double-click it to change it, or delete it, which makes it `.None`.
+fn todo(mut s: concur.Sig, filter: Filter, it: Todo) -> Option<Todo> {
+    if !filter.lets_through(it) { return .Some(it.clone()) }
+    s.step(.Some(it.clone())) { ui, now =>
+        let .Some(now) = now else { return ui.never() }
+        ui.div { d =>
+            d.input { d =>
+                d.kind("checkbox")
+                d.aria_label("Done")
+                d.checked(now.done)
+                d.on_check { yes => .Some(Todo { name: now.name.clone(), done: yes }) }
+            }
+            d.add { ui =>
+                ui.span { d =>
+                    if now.done { d.style("text-decoration: line-through") }
+                    d.on_double_click() { () }
+                    d.text(now.name)
+                }?
+                let name = ui.span { d =>
+                    d.add { ui => ui.retry_until({ name => name != "" }) { ui => ui.text_field(now.name, "") } }
+                }?
+                .Some(.Some(Todo { name, done: now.done }))
+            }
+            d.button("Delete") { .None }
+        }
+    }
+}
+
+fn filter_buttons(mut s: concur.Sig, filter: Filter) -> Filter {
+    s.step(filter) { ui, now =>
+        ui.div { d =>
+            for f in [Filter.All, .Active, .Completed] {
+                d.button_with { d =>
+                    if f == now { d.style("border: 2px solid lightgray") }
+                    d.on_click() { f }
+                    d.text(f.name())
+                }
+            }
+        }
+    }
+}
+
+pub fn todos(mut ui: concur.Ui) -> Option<()> {
+    let saved = ui.load("todos")? ?? ""
+    ui.dyn_signal { s =>
+        s.loop_s(Todos { filter: .All, todos: read(saved) }) { s, last =>
+            let todos: Vec<Todo> = []
+            for it in new_todo(mut s, last.todos) { if todo(mut s, last.filter, it) is .Some(now) { todos.push(now) } }
+            s.fire { ui => ui.store("todos", write(todos)) }
+            Todos { filter: filter_buttons(mut s, last.filter), todos }
+        }
+    }
+}
+
+fn add(mut page: concur.Page, name: str) {
+    page.input("[placeholder=What do you want to do?]", name)
+    page.key("[placeholder=What do you want to do?]", "Enter")
+}
+
+test "to-dos are added, ticked, renamed, filtered, deleted and stored" {
+    let page = concur.Page.open(todos)
+    page.answer("load", "Milk\tT")
+    add(mut page, "Bread")
+    add(mut page, "")
+    assert page.count("span") == 2
+    assert page.told()[page.told().len() - 1] == "store todos\nBread\tF\nMilk\tT"
+    page.click("Active")
+    assert page.count("span") == 1
+    assert page.text_of("span") == "Bread"
+    page.check("[type=checkbox]", true)
+    assert page.count("span") == 0
+    page.click("Completed")
+    assert page.count("span") == 2
+    let _ = page.send("span", 1, "dblclick", concur.Event.none())
+    page.input("span input", "Oat milk")
+    page.key("span input", "Enter")
+    page.click("Delete")
+    page.click("All")
+    assert page.text_of("span") == "Oat milk"
+    assert page.told()[page.told().len() - 1] == "store todos\nOat milk\tT"
+}

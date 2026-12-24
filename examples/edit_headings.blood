@@ -1,0 +1,95 @@
+/// A tree of headings that can be changed in place.
+namespace examples.edit_headings
+
+struct Tree { title: str, children: Vec<Tree> }
+
+fn leaf(title: str) -> Tree { Tree { title: title.clone(), children: [] } }
+
+fn test_tree() -> Tree {
+    Tree {
+        title: "Double click to edit me",
+        children: [
+            leaf("Or use the \"delete\" button to delete me"),
+            leaf("Or use the \"new\" button to add a sub node"),
+        ],
+    }
+}
+
+enum Action {
+    Rename(str)
+    Delete
+    AddChild
+    /// The child at this place is now this, or gone.
+    Child(u64, Option<Tree>)
+}
+
+/// A heading that turns into a text field when it is double-clicked.
+fn editable_title(mut ui: concur.Ui, title: str) -> Option<str> {
+    ui.retry_until({ new => new != "" }) { ui =>
+        ui.h5 { d =>
+            d.on_double_click() { () }
+            d.text(title)
+        }?
+        ui.div { d =>
+            d.add { ui => ui.text_field(title, title) }
+            d.button("Cancel") { title.clone() }
+        }
+    }
+}
+
+/// A tree among the children of another. Blood cannot link a function that calls itself from one of
+/// its own closures, so this step has a function of its own.
+fn child_view(mut ui: concur.Ui, i: u64, tree: Tree) -> Option<Action> { .Some(.Child(i, tree_view(mut ui, tree)?)) }
+
+/// Finishes with the changed tree, or with `.None` when it is deleted.
+fn tree_view(mut ui: concur.Ui, tree: Tree) -> Option<Option<Tree>> {
+    let action = ui.li { d =>
+        d.add { ui => .Some(Action.Rename(editable_title(mut ui, tree.title)?)) }
+        d.button("Delete") { .Delete }
+        d.button("New") { .AddChild }
+        d.ul { d =>
+            let i: u64 = 0
+            for child in tree.children {
+                d.add { ui => child_view(mut ui, i, child) }
+                i += 1
+            }
+        }
+    }?
+    let next = tree.clone()
+    match action {
+        .Rename(title) => next.title = title.clone(),
+        .Delete => return .Some(.None),
+        .AddChild => { let _ = try next.children.insert(0, leaf("New Heading")) }
+        .Child(i, .Some(child)) => next.children[i] = child.clone(),
+        .Child(i, .None) => { let _ = try next.children.remove(i) }
+    }
+    .Some(.Some(next))
+}
+
+pub fn edit_headings(mut ui: concur.Ui) -> Option<()> {
+    ui.loop_state(test_tree()) { ui, tree =>
+        let next = ui.ul { d => d.add { ui => tree_view(mut ui, tree) } }?
+        let round: concur.Loop<Tree, ()> = match next { .Some(tree) => .Next(tree.clone()), .None => .Done(()) }
+        .Some(round)
+    }?
+    ui.h5 { d => d.text("Tree Deleted") }
+}
+
+test "headings are renamed, added and deleted" {
+    let page = concur.Page.open(edit_headings)
+    let _ = page.send("h5", 0, "dblclick", concur.Event.none())
+    page.input("input", "Fruit")
+    page.key("input", "Enter")
+    assert page.text_of("h5") == "Fruit"
+    page.click_nth("New", 0)
+    page.click_nth("New", 1)
+    assert page.count("li") == 5
+    assert page.count("li li li") == 1
+    page.click_nth("Delete", 1)
+    assert page.count("li") == 3
+    let _ = page.send("h5", 1, "dblclick", concur.Event.none())
+    page.click("Cancel")
+    assert page.count("input") == 0
+    page.click("Delete")
+    assert page.text() == "Tree Deleted"
+}

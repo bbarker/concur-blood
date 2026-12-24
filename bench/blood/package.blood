@@ -1,6 +1,6 @@
 Package {
     name: "bench"
-    deps: [Dep { name: "concur" }]
+    deps: [Dep { name: "concur" }, Dep { name: "examples" }]
     caps: []
     ffi: Ffi { symbols: ["concur"] }
 }

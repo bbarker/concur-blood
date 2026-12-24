@@ -110,14 +110,15 @@ struct Found { at: u64, path: Vec<u32> }
 /// Lists the elements that fit, in document order.
 ///
 /// `what` is either the whole text of an element, in which case the innermost ones with that text
-/// are meant, or a small selector: `tag`, `#id`, `.class` and `[attribute=value]`, alone or
-/// written together. Elements inside others are given with a space: `"li .edit"`.
+/// are meant, or a small selector: `tag`, `#id`, `.class` and `[attribute=value]`
+/// (`*=` for a part of the value), alone or written together. Elements inside others are given
+/// with a space: `"li .edit"`.
 fn Page.seek(page: Page, what: str) -> Vec<Found> {
     let found: Vec<Found> = []
     let path: Vec<u32> = []
     page.ui.seek(page.flat, 0, page.flat.len(), what, mut path, mut found)
     if found.is_empty() {
-        for part in what.split(" ") {
+        for part in parts_of(what) {
             let inner: Vec<Found> = []
             if found.is_empty() {
                 page.ui.pick(page.flat, 0, page.flat.len(), part, mut path, mut inner)
@@ -125,7 +126,10 @@ fn Page.seek(page: Page, what: str) -> Vec<Found> {
                 for f in found {
                     path = f.path.clone()
                     let b = page.flat.view_of()
-                    page.ui.pick(b, rec_kids(b, f.at), f.at + rec_size(b, f.at), part, mut path, mut inner)
+                    let more: Vec<Found> = []
+                    page.ui.pick(b, rec_kids(b, f.at), f.at + rec_size(b, f.at), part, mut path, mut more)
+                    // One that is in two of them counts once.
+                    for m in more { if inner.is_empty() || m.at > inner[inner.len() - 1].at { inner.push(m.clone()) } }
                 }
                 path = []
             }
@@ -134,6 +138,24 @@ fn Page.seek(page: Page, what: str) -> Vec<Found> {
         }
     }
     found
+}
+
+/// The parts of a selector: what is between the spaces, except for those in brackets.
+fn parts_of(what: str) -> Vec<str> {
+    let parts: Vec<str> = [""]
+    let boxed = false
+    for i in 0..what.len() {
+        let c = what.byte(i)
+        if c == '[' { boxed = true }
+        if c == ']' { boxed = false }
+        if c == ' ' && !boxed {
+            parts.push("")
+        } else {
+            let last = parts.len() - 1
+            parts[last].push(what[i..i + 1])
+        }
+    }
+    parts
 }
 
 /// Finds the innermost elements whose text is `text`.
@@ -217,7 +239,7 @@ fn Ui.fits(ui: Ui, b: [u8], at: u64, part: str) -> bool {
             let name: str = word[1..eq]
             let value: str = if eq < word.len() { word[eq + 1..] } else { "" }
             end += 1
-            ui.attr_of(b, at, name) == value
+            if name.ends_with("*") { ui.attr_of(b, at, name[..name.len() - 1]).contains(value) } else { ui.attr_of(b, at, name) == value }
         } else {
             ui.name_of(rec_name(b, at)) == word
         }
@@ -266,7 +288,7 @@ pub fn Page.send(mut page: Page, what: str, nth: u64, event: str, move detail: E
 /// Clicks the first element that fits.
 ///
 /// `what` is the whole text of the element, or a small selector: a tag, `#id`, `.class` or
-/// `[attribute=value]`, alone or written together, with a space between an element and one in it.
+/// `[attribute=value]` (`*=` for a part of the value), alone or written together, with a space between an element and one in it.
 pub fn Page.click(mut page: Page, what: str) { let _ = page.send(what, 0, "click", Event.none()) }
 
 /// Clicks the `nth` element that fits, counting from 0.

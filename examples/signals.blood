@@ -1,0 +1,28 @@
+/// A counter made of signals: the number is shown above the buttons that change it.
+namespace examples.signals
+
+fn clicks(mut s: concur.Sig, from: i64) -> i64 {
+    s.step(from) { ui, n =>
+        ui.div { d =>
+            d.button("Increment this count -> $n") { n + 1 }
+            d.button("Decrement this count -> $n") { n - 1 }
+        }
+    }
+}
+
+pub fn counting(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.loop_s(0i64) { s, n =>
+            s.text("$n")
+            clicks(mut s, n)
+        }
+    }
+}
+
+test "the number above follows the buttons below" {
+    let page = concur.Page.open(counting)
+    page.click("Increment this count -> 0")
+    page.click("Increment this count -> 1")
+    page.click("Decrement this count -> 2")
+    assert page.text() == "1 Increment this count -> 1 Decrement this count -> 1"
+}

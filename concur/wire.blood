@@ -53,6 +53,24 @@ pub fn Ui.with<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
     ui.after(from, move result)
 }
 
+/// Shows `body` with what the wire holds, always. When that changes, the widgets in `body` stay
+/// where they are and are shown with the new value; [[Ui.with]] would start them over.
+///
+/// Give the items of a list a key with [[Node.add_keyed]], and each keeps its state while others
+/// come and go.
+pub fn Ui.watch<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, wire: Wire<S>, body: (mut Ui, S) -> Option<A>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let _ = ui.version_of(wire)
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let value: S = ui.read(ui.scopes[wire.scope].cell)
+    let result = body(mut ui, value)
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
 /// Notes which version of the wire this scope shows, and starts the scope over if it is a new one.
 fn Ui.follow<S>(mut ui: Ui, wire: Wire<S>) -> bool {
     let scope = ui.scope
@@ -121,6 +139,15 @@ pub fn Ui.send<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>, value: S)
     ui.update(wire) { now => now = value.clone() }
 }
 
+/// Finishes at once with what the wire holds. The rest of the widget does not start over when
+/// that changes; use [[Ui.with]] for that.
+pub fn Ui.get<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>) -> Option<S> {
+    match move ui.before<S>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let _ = ui.version_of(wire)
+    let now: S = ui.read(ui.scopes[wire.scope].cell)
+    ui.after(ui.out.len(), .Some(move now))
+}
+
 /// Waits for the wire to change and finishes with what it then holds.
 pub fn Ui.receive<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>) -> Option<S> {
     match move ui.before<S>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
@@ -130,4 +157,68 @@ pub fn Ui.receive<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>) -> Opt
     ui.leave(up)
     let result: Option<S> = if changed && !first { .Some(ui.read(ui.scopes[wire.scope].cell)) } else { .None }
     ui.after(ui.out.len(), move result)
+}
+
+/// Shows `widget` with what the wire holds, for ever. Each result goes back into the wire, and the
+/// widget starts over with it.
+///
+/// The state is in the wire, so the widget picks up where it was when it is taken off the page and
+/// shown again later. This is Concur's `internalise`.
+///
+/// ```blood
+/// ui.local(0) { ui, count => tabs(mut ui, { ui => ui.internalise(count, counter) }) }
+/// ```
+pub fn Ui.internalise<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, wire: Wire<S>, widget: (mut Ui, S) -> Option<S>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let rounds: u64 = 0
+    while ui.internal_round(wire, widget) {
+        ui.rewind(from)
+        rounds += 1
+        a_loop_must_wait_for_something(rounds < 100_000_000)
+    }
+    ui.leave(up)
+    ui.after(from, .None)
+}
+
+/// Shows the widget once with what the wire holds, and says whether it finished.
+fn Ui.internal_round<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>, widget: (mut Ui, S) -> Option<S>) -> bool {
+    ui.follow(wire)
+    let state: S = ui.read(ui.scopes[wire.scope].cell)
+    match widget(mut ui, state) {
+        .Some(next) => {
+            ui.change_cell(wire) { s => s = next.clone() }
+            true
+        }
+        .None => false,
+    }
+}
+
+// ---- Remote widgets --------------------------------------------------------------------------
+
+/// Carries the results of a widget to another place on the page. See [[Ui.remote]].
+@derive(Copy, Eq)
+pub struct Remote<A> { priv wire: Wire<Option<A>> }
+
+/// Runs `body` with a remote: one part of the page can [[Ui.render]] a widget, and another
+/// [[Ui.yielded]] what it finishes with. Concur's `remoteWidget`.
+pub fn Ui.remote<R: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, body: (mut Ui, Remote<R>) -> Option<A>,
+) -> Option<A> {
+    let nothing: Option<R> = .None
+    ui.local(move nothing) { ui, wire => body(mut ui, Remote { wire }) }
+}
+
+/// Shows the widget here, and passes its result on to wherever the remote is [[Ui.yielded]].
+pub fn Ui.render<R: std.Clone + std.Storable>(mut ui: Ui, remote: Remote<R>, widget: (mut Ui) -> Option<R>) -> Option<()> {
+    let result = widget(mut ui)?
+    ui.send(remote.wire, .Some(move result))
+}
+
+/// Shows nothing, and finishes with the next result of the widget that is [[Ui.render]]ed.
+pub fn Ui.yielded<R: std.Clone + std.Storable>(mut ui: Ui, remote: Remote<R>) -> Option<R> {
+    match move ui.receive<Option<R>>(remote.wire) { .Some(.Some(result)) => .Some(move result), _ => .None }
 }

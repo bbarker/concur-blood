@@ -1,0 +1,28 @@
+/// Counters that share their state through a wire.
+namespace examples.wire
+
+fn counter(mut ui: concur.Ui, count: concur.Wire<i64>) -> Option<()> {
+    ui.internalise(count) { ui, n => if n >= 10 { ui.text("10") } else { ui.button("$n")?; .Some(n + 1) } }
+}
+
+pub fn wires(mut ui: concur.Ui) -> Option<()> {
+    ui.local((0i64, 0i64)) { ui, both =>
+        ui.div { d =>
+            d.div { d => d.text("This counter is independent of the other two") }
+            d.add { ui => ui.focus(both, { b => b.0 }, { b, n => b.0 = n }, counter) }
+            d.div { d => d.text("These two counters have the same state") }
+            for _ in 0..2 { d.add { ui => ui.focus(both, { b => b.1 }, { b, n => b.1 = n }, counter) } }
+        }
+    }
+}
+
+test "two counters show the same number, and all stop at 10" {
+    let page = concur.Page.open(wires)
+    page.click_nth("button", 1)
+    page.click_nth("button", 2)
+    assert page.text_of("button") == "0"
+    assert page.count("button") == 3
+    for _ in 0..8 { page.click_nth("button", 2) }
+    assert page.count("button") == 1
+    assert page.text().ends_with("10 10")
+}

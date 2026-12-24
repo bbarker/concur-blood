@@ -1,0 +1,52 @@
+/// Guess the number.
+namespace examples.hilo
+
+/// Asks for a guess. The answers so far stay on the page above the field.
+fn guess(mut ui: concur.Ui, number: u64) -> Option<()> {
+    let start: Vec<str> = []
+    let last = ui.loop_state<Vec<str>, str>(move start) { ui, hints =>
+        let typed = ui.div { d =>
+            for hint in hints { d.div { d => d.text(hint) } }
+            d.text("Try to guess: ")
+            d.add { ui => ui.text_field("", "1 to 100") }
+        }?
+        let guess: Option<u64> = try std.text.parse_u64(typed.trim())
+        let hint = match guess {
+            .Some(n) => if n < number { "$n - Go High!" } else if n > number { "$n - Go Low!" } else { "" },
+            .None => "\"$typed\" is not a number",
+        }
+        let more = hints.clone()
+        more.push(hint.clone())
+        .Some(if hint == "" { .Done("You guessed it! The answer was $number") } else { .Next(more) })
+    }?
+    ui.div { d =>
+        d.div { d => d.text(last) }
+        d.button("Play again") { () }
+    }
+}
+
+pub fn hilo(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        // The number is drawn once in each round, however often the page is drawn.
+        let number = ui.random(100)? + 1
+        ui.div { d =>
+            d.h4 { d => d.text("I'm thinking of a number between 1 and 100") }
+            d.add { ui => guess(mut ui, number) }
+        }
+    }
+}
+
+test "hints lead to the number" {
+    let page = concur.Page.open(hilo)
+    page.answer("random", "41")
+    for guess in ["50", "x", "25"] {
+        page.input("input", guess)
+        page.key("input", "Enter")
+    }
+    assert page.text().contains("50 - Go Low! \"x\" is not a number 25 - Go High!")
+    page.input("input", "42")
+    page.key("input", "Enter")
+    assert page.text().contains("You guessed it! The answer was 42")
+    page.click("Play again")
+    assert page.waiting() == ["random 100"]
+}

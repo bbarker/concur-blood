@@ -47,15 +47,53 @@ export const effects = {
   "set-route": (route) => { location.hash = route; },
   "route-change": (_, { signal }) => new Promise((done) =>
     addEventListener("hashchange", () => done(location.hash.slice(1)), { signal, once: true })),
-  // Keys that are pressed between two calls are kept for the next one.
-  key: (keep, { signal, state }) => new Promise((done) => {
+  key: (take, { signal }) => new Promise((done) => {
     addEventListener("keydown", (event) => {
-      if (keep && !event.ctrlKey && !event.metaKey && keep.split(" ").includes(event.key)) event.preventDefault();
+      if (!event.ctrlKey && !event.metaKey && take.split(" ").includes(event.key)) event.preventDefault();
       done(event.key);
     }, { signal, once: true });
   }),
+  held: (arg, { signal }) => {
+    watchKeys();
+    const [watch, known] = arg.split("\n");
+    const wanted = new Set(watch.split(" "));
+    return settled(signal, ["keydown", "keyup", "blur"], (event) => {
+      if (event?.type === "keydown" && wanted.has(event.key) && !event.ctrlKey && !event.metaKey) event.preventDefault();
+      const now = [...held].filter((key) => wanted.has(key)).sort().join(" ");
+      return now === known ? undefined : now;
+    });
+  },
+  click: (_, { signal }) => new Promise((done) => addEventListener("click", () => done(""), { signal, once: true })),
+  "window-size": (known, { signal }) => settled(signal, ["resize"], () => {
+    const now = `${innerWidth} ${innerHeight}`;
+    return now === known ? undefined : now;
+  }),
   focus: (selector, { root }) => { root.querySelector(selector)?.focus(); },
 };
+
+/// Answers with what `look` returns as soon as that is not undefined. It looks now, and after each
+/// of the events.
+function settled(signal, events, look) {
+  const now = look();
+  if (now !== undefined) return now;
+  return new Promise((done) => {
+    for (const name of events) addEventListener(name, (event) => {
+      const now = look(event);
+      if (now !== undefined) done(now);
+    }, { signal });
+  });
+}
+
+/// The keys that are down, from the first time an app asks.
+const held = new Set();
+let watching = false;
+function watchKeys() {
+  if (watching) return;
+  watching = true;
+  addEventListener("keydown", (event) => held.add(event.key), true);
+  addEventListener("keyup", (event) => held.delete(event.key), true);
+  addEventListener("blur", () => held.clear(), true);
+}
 
 /// Loads an app. `source` is a URL, a `Response`, bytes, or a `WebAssembly.Module`.
 export async function load(source) {
@@ -103,6 +141,7 @@ class App {
 
 class Mount {
   /// `app` picks one of the module's apps; `effects` adds to the ones above, or replaces them.
+  /// With `autofocus: false`, the first view does not take the focus.
   constructor(app, root, options = {}) {
     this.app = app;
     this.root = root;
@@ -118,6 +157,15 @@ class Mount {
     this.busy = true;
     this.settle();
     this.busy = false;
+    if (options.autofocus !== false) this.takeFocus();
+    this.wantsFocus = null;
+  }
+
+  /// Browsers only heed `autofocus` while a page loads, so it is done here for later views.
+  takeFocus() {
+    const field = this.wantsFocus;
+    this.wantsFocus = null;
+    if (field?.isConnected) field.focus();
   }
 
   /// Takes the app off the page and stops whatever it was waiting for.
@@ -213,6 +261,7 @@ class Mount {
     this.busy = true;
     try {
       while (this.queue.length) if (this.queue.shift()()) this.settle();
+      if (this.wantsFocus) this.takeFocus();
     } finally {
       this.busy = false;
     }
@@ -269,6 +318,7 @@ class Mount {
         const want = target[KEPT]?.[name];
         if (want !== undefined && target[name] !== want) target[name] = want;
       }
+      if (this.wantsFocus) this.takeFocus();
     } finally {
       this.busy = false;
       if (this.queue.length) this.later(() => false);
@@ -308,7 +358,9 @@ class Mount {
           node = node.nextSibling;
           break;
         case 4: // attribute
-          parent.setAttribute(names[n], text.slice(from, from += ops[++i]));
+          if (names[n] === "autofocus") this.wantsFocus = parent;
+          else parent.setAttribute(names[n], text.slice(from, from + ops[i + 1]));
+          from += ops[++i];
           break;
         case 5: // attribute gone
           parent.removeAttribute(names[n]);

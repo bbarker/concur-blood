@@ -1,0 +1,150 @@
+/// The terminal example, and then the game it is named after. Both run in a terminal and on a
+/// page.
+namespace examples.snake
+
+/// All there is of upstream's Snake: it shows a random number.
+pub fn lucky_number(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.p { d =>
+            d.style("color: red")
+            d.text("Press enter to continue")
+        }
+        d.add { ui => ui.retry_until({ key => key == "Enter" }) { ui => ui.key_press("") } }
+    }?
+    let n = ui.random(100)? + 1
+    ui.div { d =>
+        d.p { d =>
+            d.style("color: green")
+            d.text("Here's a random number")
+        }
+        d.p { d =>
+            d.style("color: red")
+            d.text("$n")
+        }
+    }
+}
+
+const WIDTH: i64 = 24
+const HEIGHT: i64 = 12
+const ARROWS: str = "ArrowUp ArrowDown ArrowLeft ArrowRight"
+
+struct Game {
+    /// Where the snake is, from the head on.
+    body: Vec<(i64, i64)>
+    heads: (i64, i64)
+    food: (i64, i64)
+}
+
+fn new_game() -> Game { Game { body: [(6, 6), (5, 6), (4, 6)], heads: (1, 0), food: (16, 6) } }
+
+/// Goes one step on. Returns whether the snake ate, or `.None` if it ran into something.
+fn Game.step(mut g: Game, turn: (i64, i64)) -> Option<bool> {
+    // It cannot turn back on itself.
+    if turn.0 + g.heads.0 != 0 || turn.1 + g.heads.1 != 0 { g.heads = turn }
+    let head = (g.body[0].0 + g.heads.0, g.body[0].1 + g.heads.1)
+    if head.0 < 0 || head.1 < 0 || head.0 >= WIDTH || head.1 >= HEIGHT { return .None }
+    let ate = head == g.food
+    if !ate { g.body.truncate(g.body.len() - 1) }
+    if g.body.contains(head) { return .None }
+    g.body.insert(0, head) ?? ()
+    .Some(ate)
+}
+
+fn board<A: std.Storable>(mut d: concur.Node<A>, g: Game) {
+    d.div { d =>
+        d.class("board")
+        d.role("img")
+        d.aria_label("The snake is ${g.body.len()} long")
+        for y in 0..HEIGHT {
+            d.div { d =>
+                // Cells that look the same are shown together.
+                let x: i64 = 0
+                while x < WIDTH {
+                    let color = g.color_at(x, y)
+                    let end = x + 1
+                    while end < WIDTH && g.color_at(end, y) == color { end += 1 }
+                    d.span { d =>
+                        d.style("background: $color")
+                        d.text("  ".repeat((end - x).to_u64()))
+                    }
+                    x = end
+                }
+            }
+        }
+    }
+}
+
+fn Game.color_at(g: Game, x: i64, y: i64) -> str {
+    if (x, y) == g.body[0] { "yellow" } else if g.body.contains((x, y)) { "green" } else if (x, y) == g.food { "red" } else { "#223" }
+}
+
+fn direction(key: str) -> (i64, i64) {
+    match key { "ArrowUp" => (0, -1), "ArrowDown" => (0, 1), "ArrowLeft" => (-1, 0), _ => (1, 0) }
+}
+
+/// Plays until the snake runs into something, and finishes with how long it was.
+fn play(mut ui: concur.Ui) -> Option<u64> {
+    ui.local((1i64, 0i64)) { ui, turn =>
+        ui.orr { d =>
+            // Keys and ticks go on side by side, so that a key does not hold up the snake.
+            d.add { ui =>
+                ui.forever(()) { ui, _ =>
+                    let key = ui.key_press(ARROWS)?
+                    if ARROWS.contains(key) { ui.send(turn, direction(key))? }
+                    .Some(())
+                }
+            }
+            d.add { ui =>
+                ui.loop_state(new_game()) { ui, game =>
+                    ui.orr { d =>
+                        board(mut d, game)
+                        d.add { ui => ui.delay(140) }
+                    }?
+                    let next = game.clone()
+                    match next.step(ui.get(turn)?) {
+                        .None => return .Some(.Done(game.body.len())),
+                        .Some(true) => {
+                            let x = ui.random(WIDTH.to_u64())?
+                            let y = ui.random(HEIGHT.to_u64())?
+                            next.food = (x.to_i64(), y.to_i64())
+                        }
+                        .Some(false) => {}
+                    }
+                    .Some(.Next(next))
+                }
+            }
+        }
+    }
+}
+
+pub fn snake(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0u64) { ui, best =>
+        ui.div { d =>
+            d.p { d => d.text(if best == 0 { "Eat the red squares. Steer with the arrow keys." } else { "Your best snake was $best long." }) }
+            d.button("Play") { () }
+        }?
+        let length = play(mut ui)?
+        .Some(if length > best { length } else { best })
+    }
+}
+
+test "enter shows a number" {
+    let page = concur.Page.open(lucky_number)
+    page.answer("key", "x")
+    page.answer("key", "Enter")
+    page.answer("random", "6")
+    assert page.text() == "Here's a random number 7"
+}
+
+test "the snake eats, grows, turns and hits the wall" {
+    let page = concur.Page.open(snake)
+    page.click("Play")
+    for _ in 0..10 { page.answer("delay", "") }
+    page.answer("random", "0")
+    page.answer("random", "0")
+    assert page.attr(".board", "aria-label") == "The snake is 4 long"
+    page.answer("key", "ArrowLeft")
+    page.answer("key", "ArrowUp")
+    for _ in 0..7 { page.answer("delay", "") }
+    assert page.text().starts_with("Your best snake was 4 long.")
+}

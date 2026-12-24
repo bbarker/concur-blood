@@ -1,0 +1,25 @@
+/// A JavaScript component in a widget, with a widget in the component.
+///
+/// `<js-counter>` is a custom element that `site/js-counter.js` defines. It starts
+/// [[examples.hello.hello]] inside itself, and tells this widget about its own button by sending
+/// an event. The page leaves what is inside an `opaque` element alone.
+namespace examples.interop
+
+pub fn interop(mut ui: concur.Ui) -> Option<()> {
+    ui.forever("") { ui, count =>
+        ui.div { d =>
+            d.opaque("js-counter") { d => d.on("count") { e => .Some(e.value.clone()) } }
+            d.h4 { d => d.text("Which is all running inside a top level Concur widget") }
+            if count != "" { d.p { d => d.text("The JavaScript button was clicked $count times") } }
+        }
+    }
+}
+
+test "an event from a custom element reaches the widget" {
+    let page = concur.Page.open(interop)
+    assert page.count("p") == 0
+    let detail = concur.Event.none()
+    detail.value = "3"
+    let _ = page.send("js-counter", 0, "count", move detail)
+    assert page.text_of("p") == "The JavaScript button was clicked 3 times"
+}

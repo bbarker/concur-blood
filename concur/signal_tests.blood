@@ -1,0 +1,254 @@
+namespace concur
+
+// Signals, wires, loops and effects, each on a headless page.
+
+fn plus(mut ui: Ui, n: i64, name: str) -> Option<i64> { ui.div { d => d.button("$name $n") { n + 1 } } }
+
+fn wires_app(mut ui: Ui) -> Option<()> {
+    ui.local((0i64, 0i64)) { ui, both =>
+        ui.div { d =>
+            // Drawn before the widget that changes it.
+            d.p { d => d.add { ui => ui.with(both) { ui, now => ui.text("${now.0} ${now.1}") } } }
+            for i in 0..3 {
+                d.add { ui =>
+                    ui.focus(both, { p => if i == 0 { p.0 } else { p.1 } }, { p, n => if i == 0 { p.0 = n } else { p.1 = n } }) { ui, part =>
+                        ui.internalise(part) { ui, n => plus(mut ui, n, "b$i") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "wires share state, and a focus shares a part of it" {
+    let page = Page.open(wires_app)
+    assert page.text() == "0 0 b0 0 b1 0 b2 0"
+    page.click("b0 0")
+    page.click("b1 0")
+    page.click("b2 1")
+    assert page.text() == "1 2 b0 1 b1 2 b2 2"
+}
+
+fn remote_app(mut ui: Ui) -> Option<()> {
+    ui.remote { ui, keys: Remote<str> =>
+        ui.div { d =>
+            d.p { d => d.add { ui =>
+                ui.forever("") { ui, typed =>
+                    let key = ui.orr { d =>
+                        d.text("typed:$typed")
+                        d.add { ui => ui.yielded(keys) }
+                    }?
+                    .Some("$typed$key")
+                }
+            } }
+            d.add { ui => ui.forever(()) { ui, _ => ui.render(keys) { ui => ui.orr { d =>
+                d.button("a") { "a" }
+                d.button("b") { "b" }
+            } } } }
+        }
+    }
+}
+
+test "a remote carries a widget's results elsewhere" {
+    let page = Page.open(remote_app)
+    page.click("a")
+    page.click("b")
+    page.click("b")
+    assert page.text_of("p") == "typed:abb"
+}
+
+fn clicks(mut s: Sig, from: i64, name: str) -> i64 { s.step(from) { ui, n => plus(mut ui, n, name) } }
+
+fn signals_app(mut ui: Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        let a = clicks(mut s, 0, "a")
+        let b = clicks(mut s, a * 10, "b")
+        s.p { s => s.text("$a $b") }
+        let sum = s.foldp(0, { s => clicks(mut s, 0, "c") }) { total, n => total + n }
+        s.text("sum $sum")
+    }
+}
+
+test "a signal that changes starts those after it afresh" {
+    let page = Page.open(signals_app)
+    page.click("b 0")
+    page.click("b 1")
+    assert page.text_of("p") == "0 2"
+    page.click("a 0")
+    assert page.text_of("p") == "1 10"
+    page.click("c 0")
+    page.click("c 1")
+    assert page.text() == "a 1 b 10 1 10 c 2 sum 3"
+}
+
+fn loop_app(mut ui: Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.loop_s(0i64) { s, n =>
+            s.p { s => s.text("$n") }
+            let once = clicks(mut s, n, "one")
+            clicks(mut s, once * 2, "two")
+        }
+    }
+}
+
+test "loop_s feeds a signal back into itself" {
+    let page = Page.open(loop_app)
+    page.click("one 0")
+    // 1 for the first, twice that for the second.
+    assert page.text_of("p") == "2"
+    page.click("two 4")
+    assert page.text_of("p") == "5"
+}
+
+fn demand_app(mut ui: Ui) -> Option<()> {
+    let total: i64 = ui.demand_loop(0i64) { s, n =>
+        s.text("so far $n")
+        let next = clicks(mut s, n, "more")
+        if next >= 3 { .Done(next) } else { .Next(next) }
+    }?
+    ui.text("total $total")
+}
+
+test "demand_loop goes round until it is done" {
+    let page = Page.open(demand_app)
+    page.click("more 0")
+    page.click("more 1")
+    assert page.text() == "so far 2 more 2"
+    page.click("more 2")
+    assert page.text() == "total 3"
+}
+
+fn fire_app(mut ui: Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        let n = clicks(mut s, 0, "n")
+        s.fire { ui => ui.log("n is $n") }
+        let answer = s.just_effect("waiting", { ui => ui.call("ask", "$n") }) { _, a => match a { .Ok(t) => t.clone(), .Err(e) => "no: $e" } }
+        s.text(answer)
+    }
+}
+
+test "effects among signals run once, and again when a signal before them changes" {
+    let page = Page.open(fire_app)
+    assert page.told() == ["log n is 0"]
+    assert page.text() == "n 0 waiting"
+    page.answer("ask", "yes")
+    assert page.text() == "n 0 yes"
+    page.click("n 0")
+    assert page.told() == ["log n is 0", "log n is 1"]
+    assert page.text() == "n 1 waiting"
+    page.fail_call("ask", "gone")
+    assert page.text() == "n 1 no: gone"
+}
+
+fn race_app(mut ui: Ui) -> Option<()> {
+    ui.forever("ready") { ui, last =>
+        ui.div { d => d.text(last); d.button("go") { () } }?
+        let stopped = ui.div { d =>
+            d.add { ui => ui.delay(500)?; .Some("rang") }
+            d.button("stop") { "stopped" }
+        }?
+        .Some(stopped)
+    }
+}
+
+test "the loser of a race is told to stop" {
+    let page = Page.open(race_app)
+    page.click("go")
+    assert page.waiting() == ["delay 500"]
+    page.click("stop")
+    assert page.waiting().is_empty()
+    assert page.text() == "stopped go"
+    page.click("go")
+    page.answer("delay", "")
+    assert page.text() == "rang go"
+}
+
+fn form_app(mut ui: Ui) -> Option<()> {
+    let names = ui.all(["first", "last"]) { ui, what => ui.div { d => d.add { ui => ui.text_field("", what) } } }?
+    ui.text("${names[0]} ${names[1]}")
+}
+
+test "all waits for every widget" {
+    let page = Page.open(form_app)
+    page.input("[placeholder=last]", "Hopper")
+    page.key("[placeholder=last]", "Enter")
+    assert page.count("input") == 1
+    page.input("input", "Grace")
+    assert page.attr("input", "value") == "Grace"
+    page.key("input", "Enter")
+    assert page.text() == "Grace Hopper"
+}
+
+fn numbers() -> Vec<u64> { [1, 2, 3] }
+
+fn keyed_app(mut ui: Ui) -> Option<()> {
+    ui.forever(numbers()) { ui, order =>
+        ui.div { d =>
+            d.button("reverse") {
+                let next = order.clone()
+                next.reverse()
+                next
+            }
+            for id in order { d.add_keyed(id) { ui => ui.forever(0) { ui, n => plus(mut ui, n, "k$id") } } }
+        }
+    }
+}
+
+test "a loop starts its widgets over, and a wire keeps their state" {
+    let page = Page.open(keyed_app)
+    page.click("k1 0")
+    assert page.text() == "reverse k1 1 k2 0 k3 0"
+    // The loop goes round, so what was in it is gone. State that must stay goes into a wire.
+    page.click("reverse")
+    assert page.text() == "reverse k3 0 k2 0 k1 0"
+}
+
+fn keyed_wire_app(mut ui: Ui) -> Option<()> {
+    ui.local(numbers()) { ui, order =>
+        ui.div { d =>
+            d.add { ui => ui.forever(()) { ui, _ =>
+                ui.button("reverse")?
+                ui.update(order) { o => o.reverse() }
+            } }
+            d.add { ui => ui.with(order) { ui, ids => ui.div { d => for id in ids { d.p { d => d.int(id.to_i64()) } } } } }
+        }
+    }
+}
+
+test "changing a wire shows again what depends on it" {
+    let page = Page.open(keyed_wire_app)
+    page.click("reverse")
+    assert page.text_of("div div") == "321"
+}
+
+fn watch_app(mut ui: Ui) -> Option<()> {
+    ui.local(numbers()) { ui, order =>
+        ui.watch(order) { ui, ids =>
+            ui.div { d =>
+                d.add { ui =>
+                    ui.forever(()) { ui, _ =>
+                        ui.button("reverse")?
+                        ui.update(order) { o => o.reverse() }
+                    }
+                }
+                for id in ids {
+                    d.add_keyed(id) { ui =>
+                        ui.forever(0i64) { ui, n => ui.p { d => d.button("k$id is $n") { n + 1 } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "widgets that watch a wire keep their state, and move with their key" {
+    let page = Page.open(watch_app)
+    page.click("k1 is 0")
+    page.click("k1 is 1")
+    page.click("k3 is 0")
+    page.click("reverse")
+    assert page.text() == "reverse k3 is 1 k2 is 0 k1 is 2"
+    page.click("k2 is 0")
+    page.click("reverse")
+    assert page.text() == "reverse k1 is 2 k2 is 1 k3 is 1"
+}

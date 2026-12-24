@@ -1,0 +1,64 @@
+/// Shows the colours that are named in a text.
+namespace examples.color
+
+const EXAMPLE: str = "# from my color scheme\nset $$black-alt    #1F2022 set $$black        #555F69 set $$red-alt      #CB4674 set $$red          #FC4474 set $$green-alt    #74D55C set $$green        #96E931 set $$yellow-alt   #A18417 set $$yellow       #E89E0F set $$blue-alt     #627AD2 set $$blue         #4083CD set $$magenta-alt  #91429D set $$magenta      #D358D5 set $$cyan-alt     #25919E set $$cyan         #22ABBB set $$white-alt    #C1C1C1 set $$white        #DFDFDF"
+
+fn is_hex(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
+/// Every `#` that six hexadecimal digits come after.
+fn colors(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let at: u64 = 0
+    while at + 7 <= text.len() {
+        let digits: u64 = 0
+        if text.byte(at) == '#' { while digits < 6 && is_hex(text.byte(at + 1 + digits)) { digits += 1 } }
+        if digits == 6 {
+            found.push(text[at..at + 7].clone())
+            at += 7
+        } else {
+            at += 1
+        }
+    }
+    found
+}
+
+pub fn color(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        let text = s.step("") { ui, text =>
+            ui.div { d =>
+                d.text("Insert some color codes, or ")
+                d.button("get an example") { EXAMPLE }
+                d.div { d =>
+                    d.textarea { d =>
+                        d.aria_label("Color codes")
+                        d.style("width: 80%; height: 6em")
+                        d.value(text)
+                        d.on_input { text => text.clone() }
+                    }
+                }
+            }
+        }
+        let found = colors(text)
+        s.div { s =>
+            s.style("width: 80%")
+            if found.is_empty() { s.text("no colors found") }
+            for color in found {
+                s.span { s =>
+                    s.style("display: inline-block; margin: 4px; text-align: center; width: 7em; background-color: $color; color: white")
+                    s.text(color)
+                }
+            }
+        }
+    }
+}
+
+test "colours are found while typing" {
+    let page = concur.Page.open(color)
+    assert page.text().contains("no colors found")
+    page.input("textarea", "#12345 #abcdef0 ##00FF00")
+    assert page.count("span") == 2
+    assert page.text_of("span") == "#abcdef"
+    page.click("get an example")
+    assert page.count("span") == 16
+    assert page.attr("textarea", "value").starts_with("# from my color scheme\nset $$black-alt")
+}

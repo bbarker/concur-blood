@@ -85,6 +85,16 @@ pub fn Ui.retry_until<A: std.Clone + std.Storable>(mut ui: Ui, will_do: A -> boo
     }
 }
 
+/// Repeats a widget until its result will do, handing it the result of the time before.
+pub fn Ui.retry_until_loop<A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: A, will_do: A -> bool, widget: (mut Ui, A) -> Option<A>,
+) -> Option<A> {
+    ui.loop_state(move init) { ui, last =>
+        let a = widget(mut ui, last)?
+        .Some(if will_do(a) { .Done(move a) } else { .Next(move a) })
+    }
+}
+
 /// Shows a widget for each item, side by side, until every one has finished. Those that have are
 /// taken off the page while the others go on. Concur's `andd`.
 pub fn Ui.all<T, A: std.Clone + std.Storable>(mut ui: Ui, items: [T], widget: (mut Ui, T) -> Option<A>) -> Option<Vec<A>> {
@@ -199,10 +209,43 @@ pub fn Ui.route_change(mut ui: Ui) -> Option<str> {
     match ui.call("route-change", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
 }
 
-/// Finishes with the next key pressed anywhere on the page.
-pub fn Ui.key_press(mut ui: Ui) -> Option<str> {
-    match ui.call("key", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
+/// Goes to another part of the page: changes what is after `#` in its address.
+pub fn Ui.go_to(mut ui: Ui, route: str) -> Option<()> { ui.tell("set-route", route) }
+
+/// Finishes with the next key pressed anywhere on the page, named as the browser does: `"a"`,
+/// `"Enter"`, `"ArrowLeft"`.
+///
+/// `take` lists keys, separated by spaces, that the browser should not act on itself.
+pub fn Ui.key_press(mut ui: Ui, take: str) -> Option<str> {
+    match ui.call("key", take)? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
 }
+
+/// Finishes when the keys that are held down are others than `known`, with the new ones. They are
+/// in alphabetical order, separated by spaces. Of `watch`, a list like that, nothing else counts.
+pub fn Ui.keys_held(mut ui: Ui, watch: str, known: str) -> Option<str> {
+    match ui.call("held", "$watch\n$known")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
+}
+
+/// Finishes with the next click anywhere on the page.
+pub fn Ui.page_click(mut ui: Ui) -> Option<()> {
+    let _ = ui.call("click", "")?
+    .Some(())
+}
+
+/// Finishes when the window is another size than `known`, with its new width and height.
+pub fn Ui.window_size(mut ui: Ui, known: (u64, u64)) -> Option<(u64, u64)> {
+    match ui.call("window-size", "${known.0} ${known.1}")? {
+        .Ok(text) => {
+            let parts = text.split(" ")
+            .Some((std.text.parse_u64(parts[0]) ?? 0, std.text.parse_u64(parts[1]) ?? 0))
+        }
+        .Err(_) => .Some(known),
+    }
+}
+
+/// Finishes when the page is about to be drawn again, with the time in milliseconds since it was
+/// opened. For animation.
+pub fn Ui.next_frame(mut ui: Ui) -> Option<u64> { ui.ask_number("frame", "") }
 
 // ---- Small widgets ---------------------------------------------------------------------------
 
@@ -210,16 +253,15 @@ pub fn Ui.key_press(mut ui: Ui) -> Option<str> {
 pub fn Ui.button(mut ui: Ui, label: str) -> Option<()> { ui.element(T_BUTTON) { d => d.click_me(label, { => () }) } }
 
 /// A button. Clicking it finishes with `value`.
-pub fn Node.button<A>(mut n: Node<A>, label: str, value: () -> A) { n.element(T_BUTTON) { d => d.click_me(label, value) } }
+pub fn Node.button<A: std.Storable>(mut n: Node<A>, label: str, value: () -> A) { n.element(T_BUTTON) { d => d.click_me(label, value) } }
 
-fn Node.click_me<A>(mut n: Node<A>, label: str, value: () -> A) {
+fn Node.click_me<A: std.Storable>(mut n: Node<A>, label: str, value: () -> A) {
     n.on_click(value)
     n.text(label)
 }
 
-/// A text field that finishes with its contents when Enter is pressed.
-///
-/// With `clear`, it starts again empty when it is shown again; it does so anyway in a loop.
+/// A text field that starts as `init` and finishes with its contents when Enter is pressed. In a
+/// loop, it is back to `init` for the next round.
 pub fn Ui.text_field(mut ui: Ui, init: str, hint: str) -> Option<str> {
     ui.loop_state(init.clone()) { ui, draft =>
         ui.element(T_INPUT) { d =>
@@ -241,6 +283,7 @@ pub fn Ui.text_field_with_button(mut ui: Ui, init: str, hint: str, label: str) -
                 d.on_input { s => .Next(s.clone()) }
                 d.on_enter { s => .Done(s.clone()) }
             }
+            d.text(" ")
             d.button(label, { => .Done(draft.clone()) })
         }
     }

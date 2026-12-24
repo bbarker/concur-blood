@@ -36,9 +36,10 @@ pub struct Ui {
     priv hit_row: u64
     /// The handler was found but turned the event down.
     priv declined: bool
-    /// Key for the next element, if `keyed`.
+    /// The key of the element that starts at `key_at`. That is a place and not a flag, because a
+    /// loop in a keyed widget goes back there and writes its element again.
     priv key: u64
-    priv keyed: bool
+    priv key_at: u64
     /// The bytes of the elements that rows stand for, and the pass each was last used in. Slots
     /// that are free have 0 there and are listed in `free_rows`.
     priv rows: Vec<std.bytes.Bytes>
@@ -158,7 +159,7 @@ pub fn Ui.new() -> Ui {
 fn Ui.hollow() -> Ui {
     Ui {
         out: std.bytes.Bytes.new(), was: std.bytes.Bytes.new(), open: NOWHERE, hit: NOWHERE, hit_row: NOWHERE,
-        declined: false, key: 0, keyed: false, rows: [], used: [], free_rows: [],
+        declined: false, key: 0, key_at: NOWHERE, rows: [], used: [], free_rows: [],
         pass: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
         run_in: NOWHERE, run_at: 0, scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
@@ -343,7 +344,6 @@ fn Ui.after<A: std.Clone + std.Storable>(mut ui: Ui, from: u64, move result: Opt
     match move result {
         .Some(a) => {
             ui.rewind(from)
-            ui.keyed = false
             ui.trim(scope, 0)
             let slot = ui.put(a.clone())
             ui.scopes[scope].done.push(slot)
@@ -383,7 +383,7 @@ pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
         ui.out.clear()
         ui.open = NOWHERE
         ui.dirty = false
-        ui.keyed = false
+        ui.key_at = NOWHERE
         ui.runs.clear()
         ui.run_in = NOWHERE
         ui.pass += 1

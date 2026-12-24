@@ -1,0 +1,68 @@
+/// Tabs, one of which keeps its state while the others are shown.
+///
+/// Whatever is taken off the page is forgotten. The counter's state is therefore in a wire that
+/// belongs to the whole demo, and `internalise` keeps it there.
+namespace examples.tabs
+
+fn counter(mut ui: concur.Ui, count: i64) -> Option<i64> {
+    ui.div { d =>
+        d.p { d => d.text("State: $count") }
+        d.button("Increment") { count + 1 }
+        d.button("Decrement") { count - 1 }
+    }
+}
+
+/// A row of tabs, and the chosen panel under it. Finishes when the panel does.
+fn tabs<A: std.Clone + std.Storable>(mut ui: concur.Ui, count: u64, panel: (mut concur.Ui, u64) -> Option<A>) -> Option<A> {
+    ui.loop_state(0u64) { ui, chosen =>
+        ui.div { d =>
+            d.div { d =>
+                for i in 0..count {
+                    d.button_with { d =>
+                        d.style("background: ${if i == chosen { "white" } else { "beige" }}")
+                        d.on_click() { .Next(i) }
+                        d.text("$i")
+                    }
+                }
+            }
+            d.div { d => d.add { ui => .Some(.Done(panel(mut ui, chosen)?)) } }
+        }
+    }
+}
+
+pub fn tabs_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.local(0i64) { ui, count =>
+        ui.forever(-1i64) { ui, selected =>
+            ui.orr { d =>
+                d.div { d => d.text("You have selected $selected") }
+                d.add { ui =>
+                    tabs(mut ui, 5) { ui, i =>
+                        ui.div { d =>
+                            d.style("min-height: 100px; width: 100px; background: #eee")
+                            if i < 4 {
+                                let child = i.to_i64() + 1
+                                d.button("Child $child") { child }
+                            } else {
+                                d.add { ui => ui.internalise(count, counter) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the counter keeps its state while other tabs are shown" {
+    let page = concur.Page.open(tabs_demo)
+    page.click("4")
+    page.click("Increment")
+    page.click("Increment")
+    assert page.text_of("p") == "State: 2"
+    page.click("1")
+    assert page.count("p") == 0
+    page.click("Child 2")
+    assert page.text_of("div") == "You have selected 2"
+    page.click("4")
+    assert page.text_of("p") == "State: 2"
+}

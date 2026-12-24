@@ -1,0 +1,55 @@
+/// Five timers that run side by side. Each can be cancelled.
+namespace examples.timers
+
+/// Finishes with how long it took: three seconds, or less after a click.
+fn measure(mut ui: concur.Ui, i: u64) -> Option<u64> {
+    let start = ui.now()?
+    ui.log("Started Timer $i at time $start")?
+    ui.orr { d =>
+        d.add { ui => ui.delay(3000) }
+        d.button("Cancel") { () }
+    }?
+    let stop = ui.now()?
+    ui.log("Stopped Timer $i at time $stop")?
+    .Some(stop - start)
+}
+
+fn timer(mut ui: concur.Ui, i: u64) -> Option<()> {
+    let none: Option<u64> = .None
+    ui.forever(none) { ui, previous =>
+        let took = ui.div { d =>
+            if previous is .Some(ms) { d.div { d => d.text("Previous time - $ms ms") } }
+            d.add { ui =>
+                ui.button("Start timer")?
+                measure(mut ui, i)
+            }
+        }?
+        .Some(.Some(took))
+    }
+}
+
+pub fn timers(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        for i in 1..6 {
+            d.div { d =>
+                d.h4 { d => d.text("Timer $i") }
+                d.add { ui => timer(mut ui, i) }
+            }
+        }
+    }
+}
+
+test "timers run on their own, and stop early when cancelled" {
+    let page = concur.Page.open(timers)
+    page.click_nth("Start timer", 0)
+    page.answer("now", "1000")
+    page.click_nth("Start timer", 0)
+    page.answer("now", "1500")
+    assert page.waiting() == ["delay 3000", "delay 3000"]
+    page.click_nth("Cancel", 1)
+    assert page.waiting() == ["delay 3000", "now "]
+    page.answer("now", "2000")
+    page.answer("delay", "")
+    page.answer("now", "4001")
+    assert page.text().starts_with("Timer 1 Previous time - 3001 ms Start timer Timer 2 Previous time - 500 ms Start timer")
+}
