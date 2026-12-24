@@ -8,6 +8,10 @@
 /// `text-align`, `display`, `visibility`, `width`, `height`, `border`, `padding`, `margin`,
 /// `gap`, `flex` and `list-style` are understood, and the rest is passed over. A length in `ch`, or
 /// without a unit, counts cells. An `em` is one line or two columns, and so are 16 pixels.
+///
+/// `position: fixed` puts an element in front of the page, at the edges of the screen that `top`,
+/// `right`, `bottom`, `left` or `inset` name. With `margin: auto` it goes in the middle between
+/// two of them. If it is taller than the screen, it shows the part where the focus is.
 namespace concur
 
 /// The colours of CSS that have names.
@@ -15,19 +19,20 @@ const COLORS: str = " aliceblue#f0f8ff antiquewhite#faebd7 aqua#00ffff aquamarin
 
 /// Colours are numbers: 0 is whatever the terminal uses, 1 to 16 are its own sixteen, and the rest
 /// have `RGB` set above 24 bits of red, green and blue.
-const RGB: u32 = 0x0100_0000
+pub const RGB: u32 = 0x0100_0000
 
-const BOLD: u8 = 1
-const DIM: u8 = 2
-const ITALIC: u8 = 4
-const UNDERLINE: u8 = 8
-const STRIKE: u8 = 16
-const REVERSE: u8 = 32
+pub const BOLD: u8 = 1
+pub const DIM: u8 = 2
+pub const ITALIC: u8 = 4
+pub const UNDERLINE: u8 = 8
+pub const STRIKE: u8 = 16
+pub const REVERSE: u8 = 32
 
+/// How a character looks: its colour, the colour behind it, and `BOLD` to `REVERSE`.
 @derive(Copy, Eq)
-struct Paint { fg: u32, bg: u32, bits: u8 }
+pub struct Paint { pub fg: u32 = 0, pub bg: u32 = 0, pub bits: u8 = 0 }
 
-const PLAIN: Paint = Paint { fg: 0, bg: 0, bits: 0 }
+pub const PLAIN: Paint = Paint { fg: 0, bg: 0, bits: 0 }
 
 @derive(Copy, Eq)
 enum Size { Auto, Fit, Cells(u64), Percent(u64) }
@@ -59,18 +64,27 @@ struct Look {
     below: u64
     gap: u64
     grow: bool
+    /// It is in front of the page, this far from the edges of the screen.
+    fixed: bool
+    top: Option<u64>
+    right: Option<u64>
+    bottom: Option<u64>
+    left: Option<u64>
+    /// `margin: auto`.
+    centered: bool
 }
 
 const START: Look = Look {
     paint: PLAIN, pre: false, align: .Left, marker: true, display: .Block, width: .Auto, height: 0, border: false,
     border_color: 0, pad_x: 0, pad_y: 0, indent: 0, above: 0, below: 0, gap: 0, grow: false,
+    fixed: false, top: .None, right: .None, bottom: .None, left: .None, centered: false,
 }
 
 /// How an element of this kind looks inside something that looks like `up`, before any styles.
 fn Look.of_tag(up: Look, tag: str) -> Look {
     let l = Look {
         display: .Inline, width: .Auto, height: 0, border: false, border_color: 0, pad_x: 0, pad_y: 0, indent: 0, above: 0,
-        below: 0, gap: 0, grow: false, ..up
+        below: 0, gap: 0, grow: false, fixed: false, top: .None, right: .None, bottom: .None, left: .None, centered: false, ..up
     }
     match tag {
         "div" | "p" | "section" | "header" | "footer" | "main" | "nav" | "article" | "aside" | "form" | "ul" | "ol"
@@ -171,8 +185,22 @@ fn Look.declare(mut l: Look, name: str, move value: str) {
             l.pad_x = cells_across(parts[if parts.len() > 1 { 1u64 } else { 0u64 }])
         }
         "padding-left" | "margin-left" => l.indent = cells_across(value),
+        "position" => l.fixed = value == "fixed",
+        "top" => l.top = edge_of(value, true),
+        "right" => l.right = edge_of(value, false),
+        "bottom" => l.bottom = edge_of(value, true),
+        "left" => l.left = edge_of(value, false),
+        "inset" => {
+            let parts = value.split_whitespace()
+            let n = parts.len()
+            l.top = edge_of(parts[0], true)
+            l.right = edge_of(parts[if n > 1 { 1u64 } else { 0u64 }], false)
+            l.bottom = edge_of(parts[if n > 2 { 2u64 } else { 0u64 }], true)
+            l.left = edge_of(parts[if n > 3 { 3u64 } else if n > 1 { 1u64 } else { 0u64 }], false)
+        }
         "margin" => {
             let parts = value.split_whitespace()
+            l.centered = parts[parts.len() - 1] == "auto"
             l.above = cells_down(parts[0])
             l.below = cells_down(parts[if parts.len() > 2 { 2u64 } else { 0u64 }])
         }
@@ -284,6 +312,11 @@ fn cells_across(text: str) -> u64 {
 fn cells_down(text: str) -> u64 {
     let (tenths, unit) = length_of(text)
     match unit { "px" => (tenths + 80) / 160, "%" | "vh" => 0, _ => (tenths + 5) / 10 }
+}
+
+/// How far from an edge of the screen.
+fn edge_of(text: str, down: bool) -> Option<u64> {
+    if text == "auto" { .None } else if down { .Some(cells_down(text)) } else { .Some(cells_across(text)) }
 }
 
 fn size_of(text: str) -> Size {

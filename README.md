@@ -27,7 +27,7 @@ The site has three parts, and you can build it yourself with `tools/build-site.s
 | --- | --- |
 | `concur/` | the library, with `Page` and `Screen` for tests |
 | `web/concur.js` | the part that runs in the browser |
-| `terminal/` | the package `concur.terminal`, which runs an app in a terminal |
+| `terminal/` | the package `concur.terminal`, which runs an app in a terminal, alone or in front of something of your own |
 | `examples/`, `demos/` | the examples, and the programs that show them on the page and in a terminal |
 | `book/`, `web/site/` | the book and the rest of the site |
 | `starter/` | a first web app and a first terminal app, to copy |

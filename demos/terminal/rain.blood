@@ -1,0 +1,90 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+/// Something that goes on behind a page: it rains, and the page can stop it.
+namespace terminal_demos
+
+/// What is behind the page. Each column has a drop on some line.
+struct Rain { shown: bool, falls: bool, drops: Vec<f64>, speeds: Vec<f64>, fallen: u64, asked: Option<(u64, str)> }
+
+fn Rain.new() -> Rain { Rain { shown: false, falls: true, drops: [], speeds: [], fallen: 0, asked: .None } }
+
+impl concur.terminal.Extra for Rain {
+    fn tick(mut extra: Self, mut screen: concur.Screen, seconds: f64) {
+        if !extra.shown {
+            screen.backdrop([])
+            return
+        }
+        let (width, height) = (screen.width(), screen.height())
+        while extra.drops.len() < width {
+            let i = extra.drops.len()
+            extra.drops.push((i * 7919 % 31).to_f64())
+            extra.speeds.push(4.0 + (i * 104729 % 13).to_f64())
+        }
+        if extra.falls {
+            for i in 0..width {
+                extra.drops[i] += extra.speeds[i] * seconds
+                if extra.drops[i] >= height.to_f64() {
+                    extra.drops[i] = 0.0
+                    extra.fallen += 1
+                }
+            }
+        }
+        let cells: Vec<concur.Cell> = []
+        for y in 0..height {
+            for x in 0..width {
+                let wet = extra.drops[x].to_u64() == y
+                cells.push(concur.Cell.new(if wet { '|' } else { ' ' }, concur.Paint { fg: concur.RGB | 0x6fa8dc, bg: concur.RGB | 0x0b1622 }))
+            }
+        }
+        screen.backdrop(move cells)
+        // The page wants to know when the number is another one.
+        let now = "${extra.fallen}"
+        let asker: u64 = if extra.asked is .Some(ask) { if ask.1 == now { 0 } else { ask.0 } } else { 0 }
+        if asker != 0 {
+            extra.asked = .None
+            screen.reply(asker, .Ok(move now))
+        }
+    }
+
+    fn start(mut extra: Self, mut screen: concur.Screen, id: u64, name: str, arg: str) -> bool {
+        if name != "fallen" { return false }
+        extra.asked = .Some((id, arg.clone()))
+        extra.shown = true
+        true
+    }
+
+    fn cancel(mut extra: Self, id: u64) {
+        extra.asked = .None
+        extra.shown = false
+    }
+
+    fn tell(mut extra: Self, mut screen: concur.Screen, name: str, arg: str) { if name == "rain" { extra.falls = arg == "on" } }
+
+    fn click(mut extra: Self, mut screen: concur.Screen, x: u64, y: u64) { if x < extra.drops.len() { extra.drops[x] = y.to_f64() } }
+}
+
+/// The number of drops that have fallen, kept up to date.
+fn fallen(mut ui: concur.Ui) -> Option<()> {
+    ui.forever("0") { ui, known =>
+        ui.orr { o =>
+            o.text("$known drops have fallen. ")
+            o.add { ui => ui.call("fallen", known)?.ok() }
+        }
+    }
+}
+
+fn tap(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(true) { ui, falls =>
+        ui.button(if falls { "Stop the rain" } else { "Let it rain" })?
+        ui.tell("rain", if falls { "off" } else { "on" })?
+        .Some(!falls)
+    }
+}
+
+pub fn rain(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.add(fallen)
+        d.add(tap)
+    }
+}

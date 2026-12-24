@@ -583,7 +583,7 @@ blood build terminal_demos.main -o build/demos && build/demos
 | Tab, Shift+Tab | go to the next button, link or field, or to the one before |
 | Enter | presses a button, follows a link, submits a form |
 | Space | presses a button, ticks a box |
-| Up, Down | choose an option, move in a text area, or scroll |
+| Up, Down | choose an option, move in a text area, scroll, or go to the next element if there is nothing to scroll |
 | Page Up, Page Down, Home, End | scroll |
 | Ctrl+A, Ctrl+E, Ctrl+W, Ctrl+U, Ctrl+K | edit a field, as in a shell |
 | Alt+Left | goes back to the last route |
@@ -593,13 +593,41 @@ The app comes first. A key that a handler takes with `on_only`, or that is in th
 
 ### What it looks like
 
-Text flows into lines, blocks go below each other, and lists and tables look like lists and tables. Of CSS, the parts are understood that make sense for characters: colours, bold and the like, `display` with `flex`, `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`. A width in `ch` counts columns. You can put them in `style`, or pass a style sheet:
+Text flows into lines, blocks go below each other, and lists and tables look like lists and tables. Of CSS, the parts are understood that make sense for characters: colours, bold and the like, `display` with `flex`, `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`, and `position: fixed` with `top`, `right`, `bottom` and `left` for things that stay in a corner. A width in `ch` counts columns. A button with a `width` or `padding` is a filled box, and all of it can be clicked. You can put them in `style`, or pass a style sheet:
 
 ```blood
 concur.terminal.Options { name: "todos", css: ".done { opacity: 0.5 } .board { white-space: pre }" }
 ```
 
 Pictures and SVG cannot be shown. Their `alt` or `aria-label` is shown instead, which is one more reason to write it.
+
+### Something behind the page
+
+A game, a clock or a picture needs more than a page: it changes by itself, many times a second. `run_with` takes a value of your own beside the widget. It is told how much time has passed, and draws behind the page, cell by cell:
+
+```blood
+struct Sea { time: f64 }
+
+impl concur.terminal.Extra for Sea {
+    fn tick(mut extra: Self, mut screen: concur.Screen, seconds: f64) {
+        extra.time += seconds
+        let cells: Vec<concur.Cell> = []
+        for y in 0..screen.height() {
+            for x in 0..screen.width() {
+                let up = ((x.to_f64() * 0.3 + extra.time).sin() * 3.0 + 6.0).to_u64()
+                cells.push(concur.Cell.new(if y == up { '~' } else { ' ' }, concur.Paint { fg: concur.RGB | 0x6fa8dc }))
+            }
+        }
+        screen.backdrop(move cells)
+    }
+    // start, cancel, tell and click: see below.
+}
+
+let sea = Sea { time: 0.0 }
+concur.terminal.run_with(app, concur.terminal.Options { name: "sea", rate: 30 }, mut sea)?
+```
+
+The page and what is behind it talk in the way you know from [JavaScript](#effects-of-your-own). `ui.tell` arrives in `tell`. `ui.call` arrives in `start`, which keeps the number and answers when it likes, with `screen.reply`. If the widget is gone before that, `cancel` says so. `click` gets the clicks that hit nothing on the page. `demos/terminal/rain.blood` is a complete example.
 
 ### What is different
 

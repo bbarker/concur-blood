@@ -34,6 +34,7 @@ fn demos() -> Vec<Demo> {
         Demo { name: "pipes", about: "from one widget into the next" },
         Demo { name: "tree", about: "a tree to sort with the arrow keys" },
         Demo { name: "elsewhere", about: "counters from React Native, Koka and Rust" },
+        Demo { name: "rain", about: "a page with something going on behind it" },
         Demo { name: "replica", about: "the examples of Concur Replica" },
     ]
 }
@@ -66,6 +67,7 @@ fn show(mut ui: concur.Ui, name: str) -> Option<()> {
         "tree" => examples.sortable_tree.sortable_tree(mut ui),
         "elsewhere" => examples.elsewhere.elsewhere(mut ui),
         "replica" => examples.replica.replica(mut ui),
+        "rain" => rain(mut ui),
         _ => examples.snake.snake(mut ui),
     }
 }
@@ -119,5 +121,6 @@ const CSS: str = "
 "
 
 pub fn main() needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc } fails { std.sys.IoError } {
-    let _ = concur.terminal.run(app, concur.terminal.Options { name: "concur-demos", css: CSS })?
+    let rain = Rain.new()
+    let _ = concur.terminal.run_with(app, concur.terminal.Options { name: "concur-demos", css: CSS, rate: 30 }, mut rain)?
 }

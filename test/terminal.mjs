@@ -282,6 +282,23 @@ const others = {
     tmux("resize-window", "-x", "60", "-y", "34");
     await shows("[hello]");
   },
+  "something goes on behind the page": async () => {
+    await start(`${program} rain`);
+    await shows(/[1-9]\d* drops have fallen/);
+    await shows("|");
+    await click("[Stop the rain]");
+    await shows("[Let it rain]");
+    const before = screen();
+    await sleep(300);
+    assert.equal(screen(), before);
+    // A click beside the page moves a drop there.
+    await type("\x1b[<0;40;20M\x1b[<0;40;20m");
+    await sleep(120);
+    assert.equal(screen().split("\n")[19][39], "|");
+    await press("Escape");
+    await sleep(120);
+    assert.ok(!screen().includes("|"));
+  },
   "leaving gives the terminal back": async () => {
     for (const leave of [() => press("C-c"), () => tmux("run-shell", `pkill -TERM -f '^${program} hello'`)]) {
       await start(`${program} hello; stty -a | tr ' ' '\\n' | grep -x -e echo -e icanon | tr '\\n' ' '`);

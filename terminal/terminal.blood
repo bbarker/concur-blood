@@ -19,6 +19,10 @@
 /// Tab and Shift+Tab go from one button, link or field to the next, Enter and Space press them,
 /// and the mouse works too. Ctrl+C leaves.
 ///
+/// [[run_with]] is for programs in which more goes on than in the page, such as games. Their
+/// [[Extra]] gets a turn many times a second, can draw behind the page, and does the effects that
+/// the terminal doesn't know.
+///
 /// `fetch` is the one effect of `web/concur.js` that is missing here. In its place there is `arg`:
 /// `ui.call("arg", "0")` is the program's first argument.
 namespace concur.terminal
@@ -30,6 +34,34 @@ pub struct Options {
     pub css: str = ""
     /// Listen to the mouse. While it does, the terminal's own selection needs Shift.
     pub mouse: bool = true
+    /// How many times a second [[Extra.tick]] is called, if at all.
+    pub rate: u64 = 0
+}
+
+/// What goes on besides the page.
+pub trait Extra {
+    /// Called `Options.rate` times a second, with the seconds since the last time.
+    fn tick(mut extra: Self, mut screen: concur.Screen, seconds: f64)
+    /// An effect that the terminal doesn't know, from `ui.call`. Answer it with
+    /// [[concur.Screen.reply]], now or later, or return false if there is no such effect.
+    fn start(mut extra: Self, mut screen: concur.Screen, id: u64, name: str, arg: str) -> bool
+    /// Nobody waits for this effect any more.
+    fn cancel(mut extra: Self, id: u64)
+    /// A message from `ui.tell`.
+    fn tell(mut extra: Self, mut screen: concur.Screen, name: str, arg: str)
+    /// The mouse was clicked where the page shows nothing.
+    fn click(mut extra: Self, mut screen: concur.Screen, x: u64, y: u64)
+}
+
+/// For programs that are only a page.
+struct Alone {}
+
+impl Extra for Alone {
+    fn tick(mut extra: Self, mut screen: concur.Screen, seconds: f64) {}
+    fn start(mut extra: Self, mut screen: concur.Screen, id: u64, name: str, arg: str) -> bool { false }
+    fn cancel(mut extra: Self, id: u64) {}
+    fn tell(mut extra: Self, mut screen: concur.Screen, name: str, arg: str) {}
+    fn click(mut extra: Self, mut screen: concur.Screen, x: u64, y: u64) {}
 }
 
 /// An effect that is answered later.
@@ -51,9 +83,20 @@ struct Host {
 }
 
 const MS: u64 = 1_000_000
+/// Whether this effect is done here.
+fn is_known(name: str) -> bool { name is "log" | "arg" | "now" | "random" | "load" | "store" | "delay" | "frame" }
 
 /// Runs `app` until it finishes, which returns true, or until the user leaves with Ctrl+C.
 pub fn run(app: fn(mut concur.Ui) -> Option<()>, options: Options) -> bool
+    needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
+    fails { std.sys.IoError }
+{
+    let alone = Alone {}
+    run_with(app, options, mut alone)?
+}
+
+/// Runs `app` as [[run]] does, with something beside it.
+pub fn run_with<E: Extra>(app: fn(mut concur.Ui) -> Option<()>, options: Options, mut extra: E) -> bool
     needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
     fails { std.sys.IoError }
 {
@@ -72,7 +115,7 @@ pub fn run(app: fn(mut concur.Ui) -> Option<()>, options: Options) -> bool
     let failed = std.os.term_exit_enter_raw(0, 1)
     if failed == 0 { failed = std.os.term_exit_step_for(1, 1, start, undo) }
     if failed != 0 { fail std.sys.io_of(failed, "cannot take over the terminal") }
-    let result = try host.listen()
+    let result = try host.listen(options.rate, mut extra)
     let _ = std.os.term_exit_finish_for(1, 1)
     if host.log.len() > 0 { let _ = try std.sys.Stdio.write_err_bytes(host.log) }
     result?
@@ -94,7 +137,7 @@ fn colors() -> concur.Colors needs { std.sys.Env } {
 }
 
 /// Shows the app and reacts to what happens, until it is over.
-fn Host.listen(mut h: Host) -> bool
+fn Host.listen<E: Extra>(mut h: Host, rate: u64, mut extra: E) -> bool
     needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env }
     fails { std.sys.IoError }
 {
@@ -104,8 +147,10 @@ fn Host.listen(mut h: Host) -> bool
     let bytes = std.bytes.Bytes.new()
     let out = std.bytes.Bytes.new()
     let depth = colors()
+    let step = if rate == 0 { 0 } else { 1000 * MS / rate }
+    let last = std.sys.Clock.now()
     loop {
-        if h.settle() { return true }
+        if h.settle(mut extra) { return true }
         out.clear()
         h.screen.render(mut out, depth)
         if out.len() > 0 { std.sys.Stdio.write_out(out)? }
@@ -113,6 +158,7 @@ fn Host.listen(mut h: Host) -> bool
         // that has begun gets a moment to go on.
         let wait = if bytes.len() > 0 { 30 * MS } else { 250 * MS }
         let now = std.sys.Clock.now()
+        if step > 0 { wait = sooner(wait, now, last + step) }
         for t in h.timers { wait = sooner(wait, now, t.due) }
         for d in h.downs { wait = sooner(wait, now, d.due) }
         let n = std.sys.Poll.wait(mut poller, mut ready, .Some(wait))?
@@ -123,13 +169,20 @@ fn Host.listen(mut h: Host) -> bool
         loop {
             let .Some(heard) = hear(bytes, mut at, n == 0) else { break }
             if heard is .Key(press) { if press.ctrl && press.key == "c" { return false } }
-            h.take(heard)
-            if h.settle() { return true }
+            h.take(heard, mut extra)
+            if h.settle(mut extra) { return true }
         }
         let rest = std.bytes.Bytes.new()
         rest.push_bytes(bytes.view_range(at, bytes.len()))
         bytes = move rest
         h.tick()
+        if step > 0 {
+            let time = std.sys.Clock.now()
+            if time >= last + step {
+                extra.tick(mut h.screen, (time - last).to_f64() / 1.0e9)
+                last = time
+            }
+        }
         let (width, height) = size()
         h.screen.resize(width, height)
     }
@@ -138,7 +191,7 @@ fn Host.listen(mut h: Host) -> bool
 /// How long to wait when something is due.
 fn sooner(wait: u64, now: u64, due: u64) -> u64 { if due <= now { 0 } else if due - now < wait { due - now } else { wait } }
 
-fn Host.take(mut h: Host, heard: Heard) needs { std.sys.Clock } {
+fn Host.take<E: Extra>(mut h: Host, heard: Heard, mut extra: E) needs { std.sys.Clock } {
     match heard {
         .Key(press) => {
             if !h.kitty {
@@ -150,7 +203,10 @@ fn Host.take(mut h: Host, heard: Heard) needs { std.sys.Clock } {
             h.screen.key(press.clone())
         }
         .Release(key) => h.screen.release(key),
-        .Down { x, y, press } => h.screen.mouse_down(x, y, press),
+        .Down { x, y, press } => {
+            if h.screen.cell(x, y).is_none() { extra.click(mut h.screen, x, y) }
+            h.screen.mouse_down(x, y, press)
+        }
         .Up { x, y, press } => {
             let now = std.sys.Clock.now()
             let twice = h.click.0 == x && h.click.1 == y && now < h.click.2 + 400 * MS
@@ -180,7 +236,7 @@ fn Host.tick(mut h: Host) needs { std.sys.Clock } {
 }
 
 /// Does everything that can be done now. Returns whether the app is over.
-fn Host.settle(mut h: Host) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env } {
+fn Host.settle<E: Extra>(mut h: Host, mut extra: E) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env } {
     loop {
         // What can be answered at once is answered before anything is drawn.
         loop {
@@ -188,9 +244,12 @@ fn Host.settle(mut h: Host) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sy
             if calls.is_empty() { break }
             for call in calls {
                 match call {
-                    .Start { id, name, arg } => h.start(id, name, arg),
-                    .Cancel(id) => h.timers.retain { t => t.id != id },
-                    .Tell { name, arg } => { let _ = h.do_now(name, arg) }
+                    .Start { id, name, arg } => if is_known(name) || !extra.start(mut h.screen, id, name, arg) { h.start(id, name, arg) },
+                    .Cancel(id) => {
+                        h.timers.retain { t => t.id != id }
+                        extra.cancel(id)
+                    }
+                    .Tell { name, arg } => if is_known(name) { let _ = h.do_now(name, arg) } else { extra.tell(mut h.screen, name, arg) },
                     .Listen { .. } => {}
                 }
             }

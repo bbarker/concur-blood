@@ -9,10 +9,15 @@
 /// anything: a *dry* run.
 namespace concur
 
-/// One place on the screen. `glyph` is a character, or a place in [[Canvas]]'s `odd` list from
-/// `ODD` on, or 0 for the right half of a wide character.
+/// One place on the screen. `glyph` is a character, or 0 for the right half of a wide character. On
+/// a [[Canvas]] it can be a place in the `odd` list, from `ODD` on.
 @derive(Copy, Eq)
-struct Cell { glyph: u32, paint: Paint, node: u64 }
+pub struct Cell { pub glyph: u32, pub paint: Paint, priv node: u64 }
+
+pub fn Cell.new(glyph: u32, paint: Paint) -> Cell { Cell { glyph, paint, node: 0 } }
+
+/// Whatever is behind it can be seen: it has no colour, no letter and no line.
+fn Cell.clear(c: Cell) -> bool { c.glyph == 32 && c.paint.bg == 0 && c.paint.bits & (REVERSE | UNDERLINE | STRIKE) == 0 }
 
 const ODD: u32 = 0x0100_0000
 const BLANK: Cell = Cell { glyph: 32, paint: PLAIN, node: 0 }
@@ -35,7 +40,17 @@ struct Canvas {
     caret: Option<(u64, u64)>
     /// How wide the lines are in the text area that has the focus.
     area_wide: u64
+    /// How many lines the page has, without what is in front of it.
+    tall: u64
+    /// What is in front of the page, in the order in which it was found.
+    fixed: Vec<(u64, Look)>
+    fronts: Vec<Front>
+    /// The text cursor is in one of them.
+    caret_in_front: bool
 }
+
+/// An element in front of the page. The lines count from the top of the screen.
+struct Front { x: u64, wide: u64, y: u64, tall: u64, cells: Vec<Cell> }
 
 /// Where the next word goes.
 struct Pen {
@@ -62,25 +77,94 @@ struct Pen {
 }
 
 fn Canvas.new() -> Canvas {
-    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], caret: .None, area_wide: 1 }
+    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], caret: .None, area_wide: 1, tall: 0, fixed: [], fronts: [], caret_in_front: false }
 }
 
 fn Pen.new(x: u64, right: u64, y: u64, align: Align, dry: bool) -> Pen {
     Pen { left: x, right, x, y, widest: x, align, dry }
 }
 
-fn Canvas.lines(c: Canvas) -> u64 { if c.width == 0 { 0 } else { c.cells.len() / c.width } }
-
-/// Lays out the whole page.
-fn Canvas.lay(mut c: Canvas, ui: Ui, t: Tree, width: u64, focus: u64) {
+/// Lays out the whole page, for a screen of `height` lines. What is in front of the page isn't in
+/// the cells until [[Canvas.cover]].
+fn Canvas.lay(mut c: Canvas, ui: Ui, t: Tree, width: u64, height: u64, focus: u64) {
     c.width = width
     c.focus = focus
     c.cells.clear()
     c.stops.clear()
     c.caret = .None
+    c.fixed.clear()
+    c.fronts.clear()
+    c.caret_in_front = false
     let pen = Pen.new(0, width, 0, .Left, false)
     c.flow(ui, t, t.nodes[0].first, START, mut pen)
     pen.end_line(mut c)
+    c.tall = if width == 0 { 0 } else { c.cells.len() / width }
+    let i: u64 = 0
+    while i < c.fixed.len() {
+        // There can be others in it, which are then added to the list.
+        let (node, look) = c.fixed[i]
+        c.front(ui, t, node, look, height)
+        i += 1
+    }
+}
+
+/// Where something of this size goes between two edges of the screen.
+fn between(from: Option<u64>, to: Option<u64>, size: u64, all: u64, centered: bool) -> u64 {
+    let start = from ?? 0
+    let end = to ?? 0
+    let free = if all > start + end + size { all - start - end - size } else { 0 }
+    if from.is_some() && to.is_some() && centered { start + free / 2 } else if from.is_none() && to.is_some() { free } else { start }
+}
+
+/// Lays out an element that is in front of the page.
+fn Canvas.front(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, height: u64) {
+    let tag = t.tag(ui, node)
+    let edges = (look.left ?? 0) + (look.right ?? 0)
+    let room = if c.width > edges { c.width - edges } else { 1 }
+    let stretched = look.width == .Auto && look.left.is_some() && look.right.is_some() && !look.centered
+    let wanted = if stretched { room } else { c.box_of(ui, t, node, tag, look, 0, ENDLESS, 0, true).0 }
+    let wide = c.width_in(look, wanted, room)
+    let x = between(look.left, look.right, wide, c.width, look.centered)
+    // It is drawn on a page of its own first.
+    let page = std.mem.replace(mut c.cells, [])
+    let stops = c.stops.len()
+    let caret = std.mem.replace(mut c.caret, .None)
+    let (_, tall) = c.box_of(ui, t, node, tag, look, x, x + wide, 0, false)
+    let edges_down = (look.top ?? 0) + (look.bottom ?? 0)
+    let most = if height > edges_down { height - edges_down } else { 1 }
+    let shown = if tall > most { most } else { tall }
+    let y = between(look.top, look.bottom, shown, height, look.centered)
+    // Where the focus is, if that is in here.
+    let line: u64 = 0
+    for i in stops..c.stops.len() {
+        if c.stops[i].0.node == c.focus { line = c.stops[i].1 }
+        c.stops[i].1 = NOWHERE
+    }
+    if c.caret is .Some(at) { line = at.1 }
+    let skip = if tall == shown || line < shown / 2 { 0u64 } else if line - shown / 2 + shown > tall { tall - shown } else { line - shown / 2 }
+    match c.caret {
+        .Some(at) => {
+            c.caret_in_front = true
+            c.caret = if at.1 >= skip && at.1 < skip + shown { .Some((at.0, at.1 - skip + y)) } else { .None }
+        }
+        .None => c.caret = caret,
+    }
+    let cells: Vec<Cell> = []
+    for at in skip * c.width..(skip + shown) * c.width { cells.push(if at < c.cells.len() { c.cells[at] } else { BLANK }) }
+    c.cells = move page
+    c.fronts.push(Front { x, wide, y, tall: shown, cells: move cells })
+}
+
+/// Puts what is in front of the page over it, for a screen that shows the lines from `top` on.
+fn Canvas.cover(mut c: Canvas, top: u64) {
+    for i in 0..c.fronts.len() {
+        let (x, wide, y, tall) = (c.fronts[i].x, c.fronts[i].wide, c.fronts[i].y, c.fronts[i].tall)
+        while c.cells.len() < (top + y + tall) * c.width { c.cells.push(BLANK) }
+        for row in 0..tall {
+            for at in x..x + wide { if at < c.width { c.cells[(top + y + row) * c.width + at] = c.fronts[i].cells[row * c.width + at] } }
+        }
+    }
+    if c.caret_in_front { if c.caret is .Some(at) { c.caret = .Some((at.0, at.1 + top)) } }
 }
 
 fn Canvas.put(mut c: Canvas, x: u64, y: u64, glyph: u32, wide: u64, paint: Paint, node: u64) {
@@ -186,7 +270,8 @@ fn Canvas.words(mut c: Canvas, text: str, look: Look, node: u64, mut pen: Pen) {
             let word: str = text[at..end]
             let wide = word.str_width()
             if pen.after_atom && pen.space is .None && !look.pre { pen.space = .Some((look.paint, node)) }
-            if !look.pre { pen.make_room(mut c, wide) }
+            // The space before a text that is taken as it is still counts.
+            if !look.pre || pen.space.is_some() { pen.make_room(mut c, wide) }
             pen.begun = true
             pen.any = true
             pen.after_atom = false
@@ -240,6 +325,10 @@ fn Canvas.flow(mut c: Canvas, ui: Ui, t: Tree, first: u64, look: Look, mut pen: 
 fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: Pen) {
     let look = c.look_of(ui, t, node, up)
     if look.display == .Hidden { return }
+    if look.fixed {
+        if !pen.dry { c.fixed.push((node, look)) }
+        return
+    }
     let tag = t.tag(ui, node)
     if !pen.dry && can_focus(ui, t, node, tag) {
         c.stops.push((t.spot(node), pen.y))
@@ -403,7 +492,9 @@ fn Canvas.side_by_side(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, x:
     while kid != NOWHERE {
         if t.is_element(kid) {
             let its = c.look_of(ui, t, kid, look)
-            if its.display != .Hidden {
+            if its.fixed && its.display != .Hidden {
+                if !dry { c.fixed.push((kid, its)) }
+            } else if its.display != .Hidden {
                 kids.push(kid)
                 let wanted = c.box_of(ui, t, kid, t.tag(ui, kid), its, 0, ENDLESS, 0, true).0
                 widths.push(c.width_in(its, wanted, right - x))
@@ -594,20 +685,17 @@ fn Canvas.control(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Loo
             (wide, y + tall)
         }
         .Button => {
-            if tag == "input" { return (c.write("[${t.attr(ui, node, "value") ?? "Submit"}]", x, y, paint, node, dry) - x, y + 1) }
-            let pen = Pen.new(x + 1, if right > x + 2 { right - 1 } else { x + 2 }, y, look.align, dry)
-            let _ = c.write("[", x, y, paint, node, dry)
-            c.flow(ui, t, t.nodes[node].first, Look { paint, ..look }, mut pen)
-            // A button without text says what it is for.
-            if !pen.any { c.words(t.attr(ui, node, "aria-label") ?? t.attr(ui, node, "title") ?? "", look, node, mut pen) }
-            pen.end_line(mut c)
-            let end = if pen.y > y { pen.y } else { y + 1 }
-            if !dry {
-                let close = if end == y + 1 { pen.widest } else { right - 1 }
-                let _ = c.write("]", close, end - 1, paint, node, false)
-                c.fill(x, close + 1, y, end, paint, node)
-            }
-            (pen.widest + 1 - x, end)
+            if look.pad_x == 0 && look.pad_y == 0 && look.width == .Auto { return c.label(ui, t, node, tag, look, paint, x, right, y, dry) }
+            // The label is somewhere in a larger box.
+            let size = c.label(ui, t, node, tag, look, paint, 0, ENDLESS, 0, true)
+            let wide = size.0 + 2 * look.pad_x
+            if dry { return (wide, y + size.1 + 2 * look.pad_y) }
+            let room = right - x
+            let from = if wide >= room { x + look.pad_x } else { match look.align { .Left => x + look.pad_x, .Center => x + (room - size.0) / 2, .Right => right - look.pad_x - size.0 } }
+            let most = if right > x + 2 * look.pad_x + 2 { right - look.pad_x } else { right }
+            let end = c.label(ui, t, node, tag, look, paint, from, if from + size.0 < most { from + size.0 } else { most }, y + look.pad_y, false).1 + look.pad_y
+            c.fill(x, right, y, end, paint, node)
+            (room, end)
         }
         _ => {
             if tag != "progress" && tag != "meter" { return (0, y) }
@@ -616,6 +704,24 @@ fn Canvas.control(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Loo
             (20, y + 1)
         }
     }
+}
+
+/// The text of a button, in brackets.
+fn Canvas.label(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look, paint: Paint, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
+    if tag == "input" { return (c.write("[${t.attr(ui, node, "value") ?? "Submit"}]", x, y, paint, node, dry) - x, y + 1) }
+    let pen = Pen.new(x + 1, if right > x + 2 { right - 1 } else { x + 2 }, y, look.align, dry)
+    let _ = c.write("[", x, y, paint, node, dry)
+    c.flow(ui, t, t.nodes[node].first, Look { paint, ..look }, mut pen)
+    // A button without text says what it is for.
+    if !pen.any { c.words(t.attr(ui, node, "aria-label") ?? t.attr(ui, node, "title") ?? "", look, node, mut pen) }
+    pen.end_line(mut c)
+    let end = if pen.y > y { pen.y } else { y + 1 }
+    if !dry {
+        let close = if end == y + 1 { pen.widest } else { right - 1 }
+        let _ = c.write("]", close, end - 1, paint, node, false)
+        c.fill(x, close + 1, y, end, paint, node)
+    }
+    (pen.widest + 1 - x, end)
 }
 
 fn number(text: str) -> f64 { length_of(text).0.to_f64() / 10.0 }

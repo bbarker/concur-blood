@@ -170,3 +170,185 @@ test "nothing is picked until the user does, and a mouse button is let go where 
     screen.settle()
     assert screen.text() == "  [b ▾]\n  picked: b"
 }
+
+fn sign_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.style("width: 6")
+        d.b { d => d.text("Hi") }
+        d.span { d =>
+            d.style("background: #102030")
+            d.text(" é!")
+        }
+    }
+}
+
+test "whoever shows the page can ask for its cells" {
+    let screen = Screen.open(sign_app, 8, 2)
+    assert screen.cell(0, 0) == .Some(Cell { glyph: 'H', paint: Paint { bits: BOLD }, ..screen.canvas.cells[0] })
+    let accent = screen.cell(3, 0) ?? Cell.new(0, PLAIN)
+    assert accent.glyph == 'e'
+    assert accent.paint.bg == RGB | 0x102030
+    // Free, below the page, and outside.
+    assert screen.cell(5, 0).is_none()
+    assert screen.cell(0, 1).is_none()
+    assert screen.cell(9, 0).is_none()
+}
+
+test "a backdrop fills what the page leaves free" {
+    let screen = Screen.open(sign_app, 6, 2)
+    let sky = Cell.new('~', Paint { fg: 5, bg: 7 })
+    let back: Vec<Cell> = []
+    for _ in 0..12 { back.push(sky) }
+    screen.backdrop(back.clone())
+    let out = std.bytes.Bytes.new()
+    screen.render(mut out, .Full)
+    let text = out.to_str() ?? ""
+    // Letters without colours of their own stand on the backdrop, in black or white.
+    assert text.contains("\x1b[0;1;38;2;0;0;0;46mHi")
+    assert text.contains("\x1b[0;34;46m~")
+    assert text.contains("\x1b[2;1H~~~~~~")
+    // Only what changes is written again.
+    back[11] = Cell.new('*', sky.paint)
+    screen.backdrop(move back)
+    out.clear()
+    screen.render(mut out, .Full)
+    assert out.to_str()? == "\x1b[?2026h\x1b[?25l\x1b[2;6H\x1b[0;34;46m*\x1b[0m\x1b[?2026l"
+}
+
+fn layers_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        for i in 0..12i64 {
+            d.div { d => d.int(i) }
+        }
+        d.div { d =>
+            d.style("position: fixed; inset: 0; margin: auto; border: 1px solid")
+            d.add { ui => ui.forever(()) { ui, _ => ui.button("Yes") } }
+            d.div { d =>
+                d.style("position: fixed; bottom: 0; right: 1")
+                d.text("end")
+            }
+        }
+        d.div { d =>
+            d.style("position: fixed; top: 0; left: 0; right: 0; text-align: right")
+            d.text("bar")
+        }
+    }
+}
+
+test "fixed elements are in front of the page" {
+    let screen = Screen.open(layers_app, 12, 6)
+    let first = "         bar
+1 ┌─────┐
+2 │[Yes]│
+3 └─────┘
+4
+5       end"
+    assert screen.text() == first
+    assert screen.focused() == "Yes"
+    // They stay where they are when the page scrolls.
+    screen.scroll(3)
+    assert screen.text() == "         bar
+4 ┌─────┐
+5 │[Yes]│
+6 └─────┘
+7
+8       end"
+    screen.scroll(100)
+    assert screen.text().contains("\n11      end")
+    screen.press("Home")
+    assert screen.text() == first
+    // The mouse finds them.
+    screen.click("[Yes]")
+    screen.resize(12, 3)
+    assert screen.text() == "         bar
+1 │[Yes]│
+2 └─────end"
+}
+
+fn long_menu(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.style("position: fixed; inset: 1 0; margin: auto")
+        for i in 0..9i64 { d.div { d => d.button("$i") { () } } }
+    }
+}
+
+test "a menu that is taller than the screen follows the focus" {
+    let screen = Screen.open(long_menu, 5, 5)
+    assert screen.text() == "\n [0]\n [1]\n [2]"
+    for _ in 0..5 { screen.press("Tab") }
+    assert screen.text() == "\n [4]\n [5]\n [6]"
+    screen.press("Shift+Tab")
+    for _ in 0..5 { screen.press("Shift+Tab") }
+    assert screen.focused() == "8"
+    assert screen.text() == "\n [6]\n [7]\n [8]"
+}
+
+struct Shelf { kept: Kept }
+
+test "a screen can be put away and opened again" {
+    let screen = Screen.open(counter_app, 40, 10)
+    screen.press("Enter")
+    let shelf = std.hot.box_new<Shelf>(Shelf { kept: screen.keep() })
+    let again = std.hot.box_into_inner<Shelf>(shelf).kept.open(counter_app)
+    again.press("Enter")
+    assert again.text() == "State: 2\n[Increment] [Decrement]"
+}
+
+fn bar_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.b { d => d.text("Mass ") }
+        d.span { d =>
+            d.style("white-space: pre")
+            d.text("##  ")
+        }
+        d.text(" 20")
+    }
+}
+
+test "spaces around a preformatted span" {
+    let screen = Screen.open(bar_app, 20, 2)
+    assert screen.text() == "Mass ##   20"
+}
+
+fn menu_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        for name in ["one", "two", "three"] { d.div { d => d.button(name) { () } } }
+        d.div { d => d.text("the end") }
+    }
+}
+
+test "arrows go from button to button where all of the page is visible" {
+    let screen = Screen.open(menu_app, 20, 6)
+    screen.press("ArrowDown")
+    screen.press("ArrowDown")
+    assert screen.focused() == "three"
+    screen.press("ArrowUp")
+    assert screen.focused() == "two"
+    // Here they scroll.
+    let small = Screen.open(menu_app, 20, 2)
+    small.press("ArrowDown")
+    assert small.text() == "[two]\n[three]"
+}
+
+fn big_buttons(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.div { d =>
+            d.style("text-align: center")
+            d.button("Go on") { () }
+        }
+        d.button("Stop") { () }
+    }
+}
+
+test "buttons with room around their text" {
+    let screen = Screen.open(big_buttons, 20, 8)
+    screen.css("button { display: inline-block; width: 12; padding: 1 1 }")
+    let lines = screen.text().split("\n")
+    assert lines[1] == "      [Go on]"
+    assert lines[4] == " [Stop]"
+    // All of it can be clicked.
+    screen.mouse_down(15, 2, Press { key: "" })
+    screen.mouse_up(15, 2, 1, Press { key: "" })
+    screen.settle()
+    assert screen.finished()
+}

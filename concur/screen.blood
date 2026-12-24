@@ -72,7 +72,60 @@ pub struct Screen {
     priv seek_focus: str
     /// What the terminal shows, and its cursor.
     priv shown: Vec<Cell>
+    /// What is behind the page.
+    priv back: Vec<Cell>
     priv cursor: Option<(u64, u64)>
+}
+
+/// A screen without its app, so that it can be kept where functions cannot be, such as in a box of
+/// `std.hot` between two calls from JavaScript.
+pub struct Kept {
+    priv ui: Ui
+    priv patch: Patch
+    priv tree: Tree
+    priv canvas: Canvas
+    priv width: u64
+    priv height: u64
+    priv top: u64
+    priv focus: Spot
+    priv place: u64
+    priv follow: bool
+    priv drawn: bool
+    priv laid: bool
+    priv todo: Vec<Todo>
+    priv calls: Vec<Call>
+    priv waiting: Vec<Waiting>
+    priv touched: Spot
+    priv pressed: Spot
+    priv routes: Vec<str>
+    priv held: Vec<str>
+    priv seek_focus: str
+    priv shown: Vec<Cell>
+    priv back: Vec<Cell>
+    priv cursor: Option<(u64, u64)>
+}
+
+/// Puts a screen away. [[Kept.open]] brings it back.
+pub fn Screen.keep(move s: Screen) -> Kept {
+    Kept {
+        ui: move s.ui, patch: move s.patch, tree: move s.tree, canvas: move s.canvas, width: s.width,
+        height: s.height, top: s.top, focus: s.focus, place: s.place, follow: s.follow, drawn: s.drawn, laid: s.laid,
+        todo: move s.todo, calls: move s.calls, waiting: move s.waiting, touched: s.touched, pressed: s.pressed,
+        routes: move s.routes, held: move s.held, seek_focus: move s.seek_focus, shown: move s.shown,
+        back: move s.back, cursor: s.cursor,
+    }
+}
+
+/// Goes on with a screen, with the app that it had before.
+pub fn Kept.open(move s: Kept, app: fn(mut Ui) -> Option<()>) -> Screen {
+    Screen {
+        app,
+        ui: move s.ui, patch: move s.patch, tree: move s.tree, canvas: move s.canvas, width: s.width,
+        height: s.height, top: s.top, focus: s.focus, place: s.place, follow: s.follow, drawn: s.drawn, laid: s.laid,
+        todo: move s.todo, calls: move s.calls, waiting: move s.waiting, touched: s.touched, pressed: s.pressed,
+        routes: move s.routes, held: move s.held, seek_focus: move s.seek_focus, shown: move s.shown,
+        back: move s.back, cursor: s.cursor,
+    }
 }
 
 /// A screen of this size that shows `app`. Before it is drawn, answer what is in
@@ -81,7 +134,7 @@ pub fn Screen.new(app: fn(mut Ui) -> Option<()>, width: u64, height: u64) -> Scr
     let s = Screen {
         ui: Ui.new(), app, patch: Patch.new(), tree: Tree.new(), canvas: Canvas.new(), width, height, top: 0,
         focus: NO_SPOT, place: 0, follow: false, drawn: false, laid: false, todo: [], calls: [], waiting: [],
-        touched: NO_SPOT, pressed: NO_SPOT, routes: [""], held: [], seek_focus: "", shown: [], cursor: .None,
+        touched: NO_SPOT, pressed: NO_SPOT, routes: [""], held: [], seek_focus: "", shown: [], back: [], cursor: .None,
     }
     s.ui.run { ui => app(mut ui) }
     s.collect()
@@ -252,10 +305,12 @@ pub fn Screen.mouse_up(mut s: Screen, x: u64, y: u64, count: u64, press: Press) 
 /// Goes down by some lines, or up.
 pub fn Screen.scroll(mut s: Screen, lines: i64) {
     s.lay()
-    let all = s.canvas.lines()
+    let all = s.canvas.tall
     let most = if all > s.height { all - s.height } else { 0 }
     let to = s.top.to_i64() + lines
     s.top = if to < 0 { 0 } else if to.to_u64() > most { most } else { to.to_u64() }
+    // What is in front of the page doesn't go along.
+    if !s.canvas.fronts.is_empty() { s.laid = false }
 }
 
 pub fn Screen.resize(mut s: Screen, width: u64, height: u64) {
@@ -528,12 +583,16 @@ fn Screen.do_default(mut s: Screen, press: Press) {
     }
     match press.key {
         "Enter" => if kind == .Box || kind == .Radio { s.submit(node) },
-        "ArrowDown" => s.scroll(1),
-        "ArrowUp" => s.scroll(-1),
+        // Where there is nothing to scroll, as in a menu, these go from button to button.
+        "ArrowDown" | "ArrowUp" => {
+            let up = press.key == "ArrowUp"
+            s.lay()
+            if s.canvas.tall <= s.height { s.move_focus(up) } else { s.scroll(if up { -1 } else { 1 }) }
+        }
         "ArrowLeft" => if press.alt { s.back() },
         " " => s.scroll(page),
-        "Home" => s.top = 0,
-        "End" => s.scroll(s.canvas.lines().to_i64()),
+        "Home" => s.scroll(-(s.top.to_i64())),
+        "End" => s.scroll(s.canvas.tall.to_i64()),
         _ => {}
     }
 }
@@ -676,7 +735,7 @@ fn Screen.lay(mut s: Screen) {
     let left: u64 = 0
     for stop in s.canvas.stops { if s.tree.has(stop.0) { left += 1 } }
     let same = left > 0 && left * 2 >= s.canvas.stops.len()
-    s.canvas.lay(s.ui, s.tree, s.width, s.focus.node)
+    s.canvas.lay(s.ui, s.tree, s.width, s.height, s.focus.node)
     let n = s.canvas.stops.len()
     let place = n
     for i in 0..n { if s.canvas.stops[i].0 == s.focus { place = i } }
@@ -687,11 +746,12 @@ fn Screen.lay(mut s: Screen) {
             // element of a page that is all new.
             place = if !same { 0 } else if s.place < n { s.place } else { n - 1 }
             s.focus = s.canvas.stops[place].0
-            s.canvas.lay(s.ui, s.tree, s.width, s.focus.node)
+            s.canvas.lay(s.ui, s.tree, s.width, s.height, s.focus.node)
         }
     }
-    let lines = s.canvas.lines()
-    if s.follow && n > 0 {
+    let lines = s.canvas.tall
+    let in_front = n > 0 && s.canvas.stops[place].1 == NOWHERE
+    if s.follow && n > 0 && !in_front {
         let y = if s.canvas.caret is .Some(at) { at.1 } else { s.canvas.stops[place].1 }
         if y < s.top { s.top = y }
         if y >= s.top + s.height { s.top = y + 1 - s.height }
@@ -699,7 +759,30 @@ fn Screen.lay(mut s: Screen) {
     s.follow = false
     if n > 0 { s.place = place }
     if s.top + s.height > lines { s.top = if lines > s.height { lines - s.height } else { 0 } }
+    s.canvas.cover(s.top)
 }
+
+/// What the page shows in a cell, or nothing where it leaves the cell free. A character that is
+/// made of several code points comes as the first of them.
+///
+/// With this a page can be shown by something that is not a terminal, such as a game that draws
+/// the letters itself.
+pub fn Screen.cell(mut s: Screen, x: u64, y: u64) -> Option<Cell> {
+    s.lay()
+    let at = (y + s.top) * s.width + x
+    if x >= s.width || y >= s.height || at >= s.canvas.cells.len() { return .None }
+    let cell = s.canvas.cells[at]
+    if cell.clear() { return .None }
+    if cell.glyph >= ODD { cell.glyph = s.canvas.odd[(cell.glyph - ODD).to_u64()].scalar_at(0) }
+    .Some(cell)
+}
+
+pub fn Screen.width(s: Screen) -> u64 { s.width }
+pub fn Screen.height(s: Screen) -> u64 { s.height }
+
+/// Shows a picture behind the page, wherever the page leaves cells free: the lines of the screen
+/// from the top, one after the other. If it has another size than the screen, it isn't shown.
+pub fn Screen.backdrop(mut s: Screen, move cells: Vec<Cell>) { s.back = move cells }
 
 /// How many colours a terminal has.
 @derive(Copy, Eq)
@@ -724,6 +807,10 @@ pub fn Screen.render(mut s: Screen, mut out: std.bytes.Bytes, colors: Colors) {
         for x in 0..s.width {
             let at = (y + s.top) * s.width + x
             let cell = if at < s.canvas.cells.len() { s.canvas.cells[at] } else { BLANK }
+            if s.back.len() == size {
+                let behind = s.back[y * s.width + x]
+                if cell.clear() { cell = behind } else if cell.paint.bg == 0 { cell.paint.bg = behind.paint.bg }
+            }
             let old = s.shown[y * s.width + x]
             if cell.glyph == old.glyph && cell.paint == old.paint { continue }
             s.shown[y * s.width + x] = cell
@@ -824,7 +911,7 @@ pub fn Screen.text(mut s: Screen) -> str {
     s.lay()
     let all = ""
     for y in s.top..s.top + s.height {
-        if y >= s.canvas.lines() { break }
+        if (y + 1) * s.width > s.canvas.cells.len() { break }
         let line = ""
         for x in 0..s.width {
             let glyph = s.canvas.cells[y * s.width + x].glyph
