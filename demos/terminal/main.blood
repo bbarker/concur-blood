@@ -23,6 +23,14 @@ fn demos() -> Vec<Demo> {
         Demo { name: "menu", about: "a menu that opens in place" },
         Demo { name: "lucky", about: "upstream's example for the terminal" },
         Demo { name: "snake", about: "the game" },
+        Demo { name: "7guis", about: "a counter, a converter, a form and a timer" },
+        Demo { name: "pocket", about: "a pocket calculator" },
+        Demo { name: "names", about: "a list to filter and change" },
+        Demo { name: "cells", about: "a spreadsheet" },
+        Demo { name: "pipes", about: "from one widget into the next" },
+        Demo { name: "tree", about: "a tree to sort with the arrow keys" },
+        Demo { name: "elsewhere", about: "counters from React Native, Koka and Rust" },
+        Demo { name: "replica", about: "the examples of Concur Replica" },
     ]
 }
 
@@ -46,6 +54,14 @@ fn show(mut ui: concur.Ui, name: str) -> Option<()> {
         "splits" => examples.splits.splits(mut ui),
         "menu" => examples.menu.menu_demo(mut ui),
         "lucky" => examples.snake.lucky_number(mut ui),
+        "7guis" => examples.seven_guis.seven_guis(mut ui),
+        "pocket" => examples.pocket_calc.pocket_calc(mut ui),
+        "names" => examples.crud.crud(mut ui),
+        "cells" => examples.cells.cells(mut ui),
+        "pipes" => examples.pipes.pipes(mut ui),
+        "tree" => examples.sortable_tree.sortable_tree(mut ui),
+        "elsewhere" => examples.elsewhere.elsewhere(mut ui),
+        "replica" => examples.replica.replica(mut ui),
         _ => examples.snake.snake(mut ui),
     }
 }

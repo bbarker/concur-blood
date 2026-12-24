@@ -38,6 +38,8 @@ const field = async (what, value, { enter = false, nth = 0 } = {}) => {
   await page.type(value);
   if (enter) await page.press("Enter");
 };
+/// Picks an option of a select. How its list opens differs between browsers.
+const choose = (what, value) => get(what, `(($.value = ${JSON.stringify(value)}), $.dispatchEvent(new Event("input", { bubbles: true })), $.dispatchEvent(new Event("change", { bubbles: true })), null)`);
 const shows = async (part) => { try { await until("", `document.querySelector("#${id} .stage").innerText.replace(/\\s+/g, " ").includes(${JSON.stringify(part)})`); } catch { assert.fail(`expected “${part}” in “${await text()}”`); } };
 
 const tests = {
@@ -311,6 +313,187 @@ const tests = {
     await click("Play");
     await page.press("ArrowUp");
     await until("the snake to run into the wall", `document.querySelector("#snake .stage").innerText.includes("Your best snake was")`);
+  },
+  "seven-guis": async () => {
+    await click("Count");
+    await click("Count");
+    await shows("Counter 2 Count");
+    await field("input", "100");
+    assert.equal(await get("section:nth-of-type(2) label:last-of-type input", "$.value"), "212");
+    await choose("select", "return");
+    await field("[aria-label='Flight back']", "26.03.2014");
+    assert.ok(await get("section:nth-of-type(3) button", "$.disabled"), "back before it left");
+    await field("[aria-label='Flight back']", "28.03.2014");
+    await click("Book");
+    await shows("You have booked a flight on 27.03.2014, and back on 28.03.2014.");
+    const time = () => get("progress", "$.value");
+    await until("time to pass", `document.querySelector("#seven-guis progress").value > 0`);
+    await click("Reset");
+    assert.ok(await time() <= 300, "the timer started again");
+  },
+  crud: async () => {
+    await field("input", "m");
+    assert.equal(await count("option"), 1);
+    await choose("select", await get("option", "$.value"));
+    assert.equal(await get("p:nth-of-type(2) input", "$.value"), "Max");
+    await field("input", "Meier", { nth: 2 });
+    await click("Update");
+    await field("input", "Mia", { nth: 1 });
+    await click("Create");
+    assert.equal(await get("select", "$.innerText.trim().replace(/\\s*\\n\\s*/g, '; ')"), "Meier, Max; Meier, Mia");
+    await click("Delete");
+    assert.equal(await count("option"), 1);
+    assert.equal(await count("button:disabled"), 2);
+  },
+  circles: async () => {
+    const at = async (x, y) => { const [left, top] = await get("svg", "($.scrollIntoView({ block: 'center', behavior: 'instant' }), [$.getBoundingClientRect().x, $.getBoundingClientRect().y])"); return [left + 1 + x, top + 1 + y]; };
+    for (const spot of [[100, 100], [200, 120]]) await page.mouse(...await at(...spot));
+    await until("two circles", `document.querySelectorAll("#circles circle").length === 2`);
+    assert.ok(Math.abs(await get("circle", "$.getAttribute('cx')") - 100) <= 2, "the circle is where the mouse was");
+    // The pointer is over the second one, and measured from the corner of the picture.
+    assert.equal(await get("circle:nth-of-type(2)", "$.getAttribute('fill')"), "gray");
+    await page.mouse(...await at(105, 95));
+    await shows("Diameter of the circle at (");
+    await get("input", "$.focus()");
+    for (let i = 0; i < 5; i++) await page.press("ArrowRight");
+    await click("Done");
+    assert.equal(await get("circle", "$.getAttribute('r')"), "22.5");
+    await click("Undo");
+    assert.equal(await get("circle", "$.getAttribute('r')"), "20.0");
+    await click("Undo");
+    assert.equal(await count("circle"), 1);
+    await click("Redo");
+    await click("Redo");
+    assert.equal(await get("circle", "$.getAttribute('r')"), "22.5");
+  },
+  cells: async () => {
+    const cell = (row, column) => `tbody tr:nth-of-type(${row + 1}) td:nth-of-type(${column + 1})`;
+    const here = () => page.eval(`document.activeElement.innerText || document.activeElement.value`);
+    assert.equal(await count("td"), 2600);
+    await page.click(`#cells .stage ${cell(1, 1)}`, { count: 2 });
+    assert.equal(await here(), "0.5");
+    await page.eval("document.activeElement.select()");
+    await page.type("2");
+    await page.press("Enter");
+    assert.equal(await here(), "0.8", "the focus is on the cell below");
+    assert.equal(await get(cell(3, 3), "$.innerText"), "28");
+    await page.press("ArrowLeft");
+    await page.press("ArrowDown");
+    assert.equal(await here(), "Together");
+    // Typing replaces what is there, starting with the first key.
+    for (const _ of [0, 1]) await page.press("ArrowDown");
+    await page.type("=avg(b1:b2) * 10");
+    await page.press("Enter");
+    assert.equal(await get(cell(5, 0), "$.innerText"), "14");
+    await page.press("ArrowUp");
+    await page.type("x");
+    await page.press("Escape");
+    assert.equal(await here(), "14");
+    // The sheet scrolls along.
+    for (let i = 0; i < 25; i++) await page.press("ArrowRight");
+    assert.ok(await get("table", "$.parentElement.scrollLeft") > 500);
+  },
+  pipes: async () => {
+    await field("input", "5", { enter: true, nth: 1 });
+    await shows("Factorial 120");
+    for (let i = 0; i < 4; i++) await click("Up", { nth: 1 });
+    await shows("Clicks and factorial Up 24");
+    await click("Quit");
+    await shows("Application exited");
+    await click("Restart");
+    await shows("Hello, world!");
+  },
+  "sortable-tree": async () => {
+    const middle = (what) => get(what, "($.scrollIntoView({ block: 'nearest', behavior: 'instant' }), [$.getBoundingClientRect().x + $.getBoundingClientRect().width / 2, $.getBoundingClientRect().y + $.getBoundingClientRect().height / 2])");
+    await get(".sortable", "$.scrollIntoView({ block: 'center', behavior: 'instant' })");
+    const [x, y] = await middle("[aria-label='Move Tomato']");
+    const [, top] = await middle("#item-1");
+    // Tomato goes up, one row at a time, to the place of Apple.
+    const path = [[x, y]];
+    for (let now = y; now > top; now -= 9) path.push([x, now]);
+    await page.drag([...path, [x, top]]);
+    await shows("Fruits (Tomato, Apple, Banana), Veggies (Potato), Colors (Red");
+    assert.equal(await count(".dragging"), 0);
+    await click("", { among: "[aria-label='Close Fruits']" });
+    assert.equal(await count("#item-1"), 0);
+    await get("[aria-label='Move Colors']", "$.focus()");
+    // Past Potato, past Veggies, and past the closed Fruits.
+    for (let i = 0; i < 3; i++) await page.press("ArrowUp");
+    await shows("Colors (Red, Green, Blue, White, Orange), Fruits (Tomato, Apple, Banana), Veggies (Potato)");
+    assert.equal(await page.eval("document.activeElement.ariaLabel"), "Move Colors");
+  },
+  squares: async () => {
+    await click("Start");
+    for (const key of ["a", "b", "c"]) await page.press(key);
+    const three = await count("rect");
+    await page.press("d");
+    assert.equal(await count("rect"), three + 1);
+    await page.press("q");
+    await shows(`That was ${three + 1}.`);
+  },
+  elsewhere: async () => {
+    await click("Press me");
+    await click("You have clicked 1 times");
+    await shows("You have clicked 2 times");
+    await click("-");
+    await shows("Koka -1");
+    await click("Count: 0", { nth: 99 });
+    assert.equal(await get("section:last-of-type button", "$.innerText"), "Count: 1");
+  },
+  javascript: async () => {
+    // No dog is fetched in a test.
+    await page.eval(`(() => { const real = fetch; window.dogs = 0; window.fetch = (url, options) => String(url).startsWith("https://dog.ceo/")
+      ? Promise.resolve(new Response(JSON.stringify({ status: "success", message: "https://localhost:1/" + ++dogs + ".jpg" })))
+      : real(url, options); })()`);
+    await click("Hello World");
+    await click("Click me");
+    await shows("Hello Concur! Restart?");
+    await click("BACK TO MAIN MENU");
+    await click("Good Boy");
+    await until("a dog", `document.querySelector("#javascript img")?.src.endsWith("/1.jpg")`);
+    assert.ok(await get("button", "$.disabled"), "the button has to rest");
+    await until("the button to be ready", `!document.querySelector("#javascript .stage button").disabled`);
+    await click("Show me another dog");
+    await until("another dog", `document.querySelector("#javascript img")?.src.endsWith("/2.jpg")`);
+    await click("BACK TO MAIN MENU");
+    await click("Huge Button List");
+    await click("Show a list of 10000 buttons");
+    await until("the buttons", `document.querySelectorAll("#javascript button").length === 10001`);
+    await click("4321");
+    await shows("You clicked button #4321");
+    await click("BACK TO MAIN MENU");
+  },
+  replica: async () => {
+    for (const todo of ["milk", "bread"]) await field("input", todo, { enter: true });
+    await field("[placeholder='Filter todos']", "br");
+    assert.equal(await count("[type=checkbox]"), 1);
+    await click("", { among: "[type=checkbox]" });
+    assert.ok(await get("[type=checkbox]", "$.checked"));
+    await field("[aria-label='Type something']", "abc");
+    await shows("abc abc abc abc");
+    await page.type("x");
+    await field("[aria-label='Type something']", "delete");
+    assert.equal(await get("[aria-label='Type something']", "$.value"), "");
+    await get("section:nth-of-type(3) div", "$.dataset.target = ''");
+    const [x, y] = await get("section:nth-of-type(3) div", "($.scrollIntoView({ block: 'center', behavior: 'instant' }), [$.getBoundingClientRect().x, $.getBoundingClientRect().y])");
+    await page.mouse(x + 5, y + 5);
+    await shows("inside");
+    await page.mouse(x + 300, y + 5);
+    await shows("outside");
+    await click("Go next");
+    await click("b");
+    await shows("You chose b");
+  },
+  "pocket-calc": async () => {
+    for (const key of ["1", ".", "5", "*", "4", "="]) await click(key);
+    assert.equal(await get("[role=status]", "$.innerText"), "6");
+  },
+  layout: async () => {
+    const dot = () => get("[role=switch] span", "$.getBoundingClientRect().x");
+    const off = await dot();
+    await click("", { among: "[role=switch]" });
+    await until("the switch to move", `document.querySelector("#layout [role=switch] span").getBoundingClientRect().x > ${off} + 31`);
+    assert.equal(await get("[role=switch]", "$.ariaChecked"), "true");
   },
 };
 

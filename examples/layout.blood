@@ -1,0 +1,68 @@
+/// A page with a header, a banner, text around pictures and a footer, and a switch that is a
+/// widget. Upstream this shows Concur UI, a port of Elm UI. Here CSS does the layout.
+namespace examples.layout
+
+/// A switch that turns itself on and off.
+fn switch_widget(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(false) { ui, on =>
+        ui.button_with { d =>
+            d.role("switch")
+            d.attr("aria-checked", if on { "true" } else { "false" })
+            d.aria_label("A switch")
+            d.style("width: 60px; height: 28px; padding: 3px; border: 0; border-radius: 14px; background: ${if on { "#27cb8b" } else { "#bbb" }}")
+            d.on_click() { !on }
+            d.span { d =>
+                d.style("display: block; width: 22px; height: 22px; border-radius: 11px; background: white; transition: .4s; transform: translateX(${if on { "32px" } else { "0" }})")
+            }
+        }
+    }
+}
+
+fn picture(mut d: concur.Node<()>, label: str, style: str) {
+    d.div { d =>
+        d.role("img")
+        d.aria_label(label)
+        d.style("background: repeating-linear-gradient(45deg, #0a5c2a 0 12px, #0f7a39 12px 24px); $style")
+    }
+}
+
+pub fn layout(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.style("color: #06250f; background: #e2f3e6")
+        d.div { d =>
+            d.style("display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 20px; color: white; background: #0a5c2a")
+            d.b { d => d.text("logo") }
+            d.span { d => d.style("margin-left: auto"); d.text("Home") }
+            for page in ["About us", "Services", "Contact us"] { d.span { d => d.text(page) } }
+            d.add(switch_widget)
+        }
+        picture(mut d, "The banner", "height: 90px")
+        d.div { d =>
+            d.style("max-width: 32rem; margin: 0 auto; padding: 10px")
+            let left = false
+            for (title, text) in [
+                ("Home", "The header is a row. The switch at its end is a widget with a state of its own."),
+                ("About us", "The text flows around a picture, which is on the other side each time."),
+                ("Services", "All of this is one widget, which never finishes."),
+            ] {
+                d.div { d =>
+                    d.style("display: flow-root; padding: 8px 0")
+                    picture(mut d, "A picture", "width: 90px; height: 70px; float: ${if left { "left; margin-right: 12px" } else { "right; margin-left: 12px" }}")
+                    d.b { d => d.text(title) }
+                    d.p { d => d.style("margin: 4px 0"); d.text(text) }
+                }
+                left = !left
+            }
+        }
+        d.div { d => d.style("height: 50px; background: #06250f") }
+    }
+}
+
+test "the switch turns itself on and off" {
+    let page = concur.Page.open(layout)
+    assert page.attr("button", "aria-checked") == "false"
+    page.click("[role=switch]")
+    assert page.attr("button", "aria-checked") == "true"
+    page.click("[role=switch]")
+    assert page.attr("button", "aria-checked") == "false"
+}

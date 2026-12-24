@@ -49,6 +49,8 @@ struct Look {
     border_color: u32
     pad_x: u64
     pad_y: u64
+    /// More room on the left, from `padding-left` or `margin-left`.
+    indent: u64
     above: u64
     below: u64
     gap: u64
@@ -57,13 +59,13 @@ struct Look {
 
 const START: Look = Look {
     paint: PLAIN, pre: false, align: .Left, marker: true, display: .Block, width: .Auto, height: 0, border: false,
-    border_color: 0, pad_x: 0, pad_y: 0, above: 0, below: 0, gap: 0, grow: false,
+    border_color: 0, pad_x: 0, pad_y: 0, indent: 0, above: 0, below: 0, gap: 0, grow: false,
 }
 
 /// How an element of this kind looks inside something that looks like `up`, before any styles.
 fn Look.of_tag(up: Look, tag: str) -> Look {
     let l = Look {
-        display: .Inline, width: .Auto, height: 0, border: false, border_color: 0, pad_x: 0, pad_y: 0, above: 0,
+        display: .Inline, width: .Auto, height: 0, border: false, border_color: 0, pad_x: 0, pad_y: 0, indent: 0, above: 0,
         below: 0, gap: 0, grow: false, ..up
     }
     match tag {
@@ -164,6 +166,7 @@ fn Look.declare(mut l: Look, name: str, move value: str) {
             l.pad_y = cells_down(parts[0])
             l.pad_x = cells_across(parts[if parts.len() > 1 { 1u64 } else { 0u64 }])
         }
+        "padding-left" | "margin-left" => l.indent = cells_across(value),
         "margin" => {
             let parts = value.split_whitespace()
             l.above = cells_down(parts[0])

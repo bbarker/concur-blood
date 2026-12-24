@@ -71,3 +71,14 @@ details pre { max-height: 32rem; } .upstream { font-size: .9rem; color: var(--so
 .todoapp .footer { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; border-top: 1px solid var(--line); padding: .5rem 1rem; font-size: .9rem; }
 .filters { display: flex; gap: .6rem; list-style: none; padding: 0 !important; margin: 0; } .filters .selected { font-weight: 700; }
 .info { text-align: center; font-size: .8rem; color: var(--soft); margin-top: 1rem; }
+.cells > div { overflow: auto; max-height: 22rem; }
+.cells table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.cells :is(td, th) { min-width: 5rem; height: 1.9em; padding: .1rem .4rem; border: solid var(--line); border-width: 0 1px 1px 0; white-space: nowrap; }
+.cells th { position: sticky; background: var(--code); color: var(--soft); font-weight: 500; }
+.cells thead th { top: 0; z-index: 1; } .cells tbody th, .cells thead th:first-child { left: 0; min-width: 2.6rem; } .cells thead th:first-child { z-index: 2; }
+.cells td[tabindex] { outline: 2px solid var(--accent); outline-offset: -2px; scroll-margin: 2.5rem 1rem 1rem 3.5rem; }
+.cells td input { width: 9rem; padding: 0 .2rem !important; }
+.pocket { width: fit-content; } .pocket [role=status] { font: 1.6rem/1.5 ui-monospace, monospace; text-align: right; min-height: 1.5em; }
+.pocket button { width: 100%; min-width: 3rem; } .pocket td { padding: 2px; }
+.sortable > div { padding-block: .1rem; } .sortable .handle { cursor: grab; touch-action: none; }
+.dragging { cursor: grabbing; user-select: none; } .dragging > div > * { pointer-events: none; }

@@ -119,6 +119,7 @@ pub fn Page.send(mut page: Page, what: str, nth: u64, event: str, move detail: E
     an_element_must_fit(nth < found.len())
     let .Some(id) = page.ui.names.lookup_str(event) else { return false }
     let handlers = page.ui.handlers(page.tree.path(found[nth]), id)
+    if handlers.is_empty() { return false }
     let app = page.app
     let only = page.ui.deliver(handlers, move detail) { ui => app(mut ui) }
     page.settle()

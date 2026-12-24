@@ -18,7 +18,7 @@ fn hello(mut ui: concur.Ui) -> Option<()> {
 The site has three parts, and you can build it yourself with `tools/build-site.sh`:
 
 - **The book** explains everything on one page, with demos that run in it.
-- **The examples** are all of upstream's web examples, with their source.
+- **The examples** are those of all the Concurs and a few new ones, 44 in total, with their source.
 - **The benchmark** compares Concur with Leptos and plain JavaScript.
 
 ## What is here
@@ -64,11 +64,11 @@ The two browser tests also take `firefox`. `CHROMIUM` and `FIREFOX` say where th
 
 ## What was not ported
 
-- Upstream's examples for SDL and React Native, and its Doom example. They are for other kinds of screens.
-- The example repositories for sortable trees and pipes. They show how to use certain React and PureScript libraries.
+- The bindings to other people's components, such as Semantic UI and Material UI. Where an example was about one, it was written without it: the sortable tree is a widget here.
+- Backends for SDL and React Native. Their examples run on the page.
 - `poll`, and `update` for signals. The book shows what to use instead.
 
-One example behaves differently on purpose: upstream's postfix calculator takes the operands of `-` and `/` in the wrong order, and this one does not.
+Two examples behave differently on purpose. Upstream's postfix calculator takes the operands of `-` and `/` in the wrong order. Its pocket calculator takes 0 for a number that was not typed, so that `5 * - 3 =` is -3; here the second operator counts, and it is 2. The last three of the 7GUIs are new, because upstream has only placeholders for them.
 
 ## Licence
 

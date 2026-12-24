@@ -54,7 +54,7 @@ const page = `<!DOCTYPE html>
 <h1>Benchmark</h1>
 <p>This is the table app of <a href="https://github.com/krausest/js-framework-benchmark">js-framework-benchmark</a>, written with Concur for Blood and compared with <a href="https://leptos.dev">Leptos</a>, a fast Rust framework that also runs as WebAssembly, and with plain JavaScript that changes the page by hand.</p>
 <ul>
-<li><strong>Making rows</strong> takes Concur a half to a quarter of the script time that Leptos needs. Clearing and removing them is quicker too.</li>
+<li><strong>Making rows</strong> takes Concur less than half of the script time that Leptos needs. Clearing and removing them is quicker too.</li>
 <li><strong>Selecting a row and swapping two</strong> take about the same time in both.</li>
 <li><strong>Updating every 10th row</strong> is quicker in Leptos, by up to 0.2 ms. Leptos goes straight to the text that changed. Concur looks at each of the 1,000 rows to see whether it did.</li>
 </ul>

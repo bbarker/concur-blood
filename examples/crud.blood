@@ -1,0 +1,128 @@
+/// The fifth of the 7GUIs: a list of names to add to, change and delete from.
+namespace examples.crud
+
+struct Person { id: u64, name: str, surname: str }
+
+struct People {
+    all: Vec<Person>
+    next: u64 = 1
+    prefix: str = ""
+    chosen: u64 = 0
+    name: str = ""
+    surname: str = ""
+}
+
+enum Act { Filter(str), Choose(str), Name(str), Surname(str), Create, Update, Delete }
+
+fn start() -> People {
+    let people = People { all: [] }
+    for (name, surname) in [("Hans", "Emil"), ("Max", "Mustermann"), ("Roman", "Tisch")] { people.create(name, surname) }
+    people
+}
+
+fn People.create(mut p: People, name: str, surname: str) {
+    p.all.push(Person { id: p.next, name: name.clone(), surname: surname.clone() })
+    p.next += 1
+}
+
+/// Whether the filter lets a person through.
+fn People.shows(p: People, person: Person) -> bool { person.surname.lower().starts_with(p.prefix.lower()) }
+
+/// Whether someone in the list is chosen. The filter may have hidden them.
+fn People.has_choice(p: People) -> bool {
+    for person in p.all { if person.id == p.chosen && p.shows(person) { return true } }
+    false
+}
+
+fn People.update(mut p: People, act: Act) {
+    match act {
+        .Filter(prefix) => p.prefix = prefix.clone(),
+        .Choose(id) => {
+            p.chosen = (try std.text.parse_u64(id)).ok() ?? 0
+            for person in p.all {
+                if person.id == p.chosen {
+                    p.name = person.name.clone()
+                    p.surname = person.surname.clone()
+                }
+            }
+        }
+        .Name(name) => p.name = name.clone(),
+        .Surname(surname) => p.surname = surname.clone(),
+        .Create => {
+            let (name, surname) = (p.name.clone(), p.surname.clone())
+            p.create(name, surname)
+        }
+        .Update => for i in 0..p.all.len() {
+            if p.all[i].id == p.chosen { p.all[i] = Person { id: p.chosen, name: p.name.clone(), surname: p.surname.clone() } }
+        },
+        .Delete => {
+            let gone = p.chosen
+            p.all.retain { person => person.id != gone }
+            p.chosen = 0
+        }
+    }
+}
+
+fn field(mut d: concur.Node<Act>, label: str, value: str, act: str -> Act) {
+    d.p { d =>
+        d.label { d =>
+            d.text("$label ")
+            d.input { d =>
+                d.value(value)
+                d.on_input(act)
+            }
+        }
+    }
+}
+
+fn view(mut ui: concur.Ui, p: People) -> Option<Act> {
+    let chosen = p.has_choice()
+    ui.div { d =>
+        field(mut d, "Filter by surname:", p.prefix) { text => .Filter(text.clone()) }
+        d.select { d =>
+            d.aria_label("People")
+            d.size("6")
+            d.style("min-width: 14rem")
+            d.value(if chosen { "${p.chosen}" } else { "" })
+            d.on_change { id => .Choose(id.clone()) }
+            for person in p.all {
+                if p.shows(person) {
+                    d.option { d =>
+                        d.attr("value", "${person.id}")
+                        d.text("${person.surname}, ${person.name}")
+                    }
+                }
+            }
+        }
+        field(mut d, "Name:", p.name) { text => .Name(text.clone()) }
+        field(mut d, "Surname:", p.surname) { text => .Surname(text.clone()) }
+        d.button("Create") { .Create }
+        d.button_with { d => d.disabled(!chosen); d.on_click() { .Update }; d.text("Update") }
+        d.button_with { d => d.disabled(!chosen); d.on_click() { .Delete }; d.text("Delete") }
+    }
+}
+
+pub fn crud(mut ui: concur.Ui) -> Option<()> { ui.tea(start(), view, { p, move act => p.update(act) }) }
+
+test "people are filtered, added, renamed and deleted" {
+    let page = concur.Page.open(crud)
+    assert page.count("option") == 3 && page.count("button[disabled]") == 2
+    page.input_nth("input", 0, "m")
+    assert page.text_of("select") == "Mustermann, Max"
+    page.change("select", "2")
+    assert page.count("button[disabled]") == 0
+    page.input_nth("input", 2, "Meier")
+    page.click("Update")
+    assert page.text_of("select") == "Meier, Max"
+    page.input_nth("input", 1, "Mia")
+    page.click("Create")
+    assert page.text_of("select") == "Meier, MaxMeier, Mia"
+    page.click("Delete")
+    assert page.text_of("select") == "Meier, Mia" && page.count("button[disabled]") == 2
+    page.input_nth("input", 0, "")
+    assert page.count("option") == 3
+    // Someone the filter hides cannot be changed.
+    page.change("select", "1")
+    page.input_nth("input", 0, "t")
+    assert page.count("button[disabled]") == 2
+}

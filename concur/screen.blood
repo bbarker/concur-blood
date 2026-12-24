@@ -238,9 +238,10 @@ pub fn Screen.mouse_down(mut s: Screen, x: u64, y: u64, press: Press) {
 pub fn Screen.mouse_up(mut s: Screen, x: u64, y: u64, count: u64, press: Press) {
     let node = s.node_at(x, y)
     let spot = s.tree.spot(node)
-    if spot != s.pressed { return }
-    let corner = if node == NOWHERE { (x, y + s.top) } else { s.corner(node) }
-    s.todo.push(.Click { spot, press: press.clone(), x: x - corner.0, y: y + s.top - corner.1, count })
+    if spot == s.pressed {
+        let corner = if node == NOWHERE { (x, y + s.top) } else { s.corner(node) }
+        s.todo.push(.Click { spot, press: press.clone(), x: x - corner.0, y: y + s.top - corner.1, count })
+    }
     if node != NOWHERE { s.todo.push(.Send { spot, event: "mouseup", press: press.clone() }) }
 }
 
@@ -467,9 +468,10 @@ fn Screen.pick(mut s: Screen, node: u64, by: i64) {
     let options = options_of(s.ui, s.tree, node)
     if options.is_empty() { return }
     let now = s.tree.value_of(s.ui, node)
-    let at: i64 = 0
-    for i in 0..options.len() { if options[i].0 == now { at = i.to_i64() } }
     let count = options.len().to_i64()
+    // If none is picked yet, this goes to the first or to the last.
+    let at = if by > 0 { -1 } else { count }
+    for i in 0..options.len() { if options[i].0 == now { at = i.to_i64() } }
     let next = options[((at + by + count) % count).to_u64()].0.clone()
     s.tree.fill(node, next)
     s.laid = false

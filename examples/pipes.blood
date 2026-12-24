@@ -1,0 +1,175 @@
+/// Eight first programs with pipes. In a pipe, what one widget finishes with goes through a
+/// function and is shown by the next.
+///
+/// Upstream has a module for pipes. Here a pipe is one small function.
+namespace examples.pipes
+
+/// What a pipe remembers, and what it shows.
+struct Pipe<S> { state: S, shows: str }
+
+/// Shows `from`, and after it the last thing that came out of it. On the way, `change` turns it
+/// into text, and may remember things in the state.
+fn pipe<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: concur.Ui, move start: S, from: (mut concur.Ui) -> Option<A>, change: (mut S, A) -> str,
+) -> Option<()> {
+    ui.tea(
+        Pipe { state: move start, shows: "" },
+        { ui, now => ui.orr { d => d.add(from); d.text(now.shows) } },
+        { now, move a => now.shows = change(mut now.state, a) },
+    )
+}
+
+/// A field for a whole number. Enter with anything else in it does nothing.
+fn int_input(mut ui: concur.Ui) -> Option<i64> {
+    let text = ui.retry_until({ text => whole(text).is_some() }) { ui => ui.text_field("", "a number") }?
+    whole(text)
+}
+
+fn whole(text: str) -> Option<i64> { try std.num.parse_i64(text.trim()) }
+
+@overflow(wrap)
+fn factorial(n: i64) -> i64 {
+    let all = 1i64
+    let i = n
+    // From 66 on, nothing is left in 64 bits.
+    while i > 1 && all != 0 {
+        all = all * i
+        i -= 1
+    }
+    all
+}
+
+fn hello(mut ui: concur.Ui) -> Option<()> { ui.text("Hello, world!") }
+
+fn hello_quit(mut ui: concur.Ui) -> Option<()> {
+    ui.orr { d =>
+        d.text("Hello, world! ")
+        d.button("Quit") { () }
+    }
+}
+
+fn cat(mut ui: concur.Ui) -> Option<()> { pipe(mut ui, (), int_input) { _, n => " $n" } }
+
+fn factorials(mut ui: concur.Ui) -> Option<()> { pipe(mut ui, (), int_input) { _, n => " ${factorial(n)}" } }
+
+/// The same with one above the other.
+fn factorials_below(mut ui: concur.Ui) -> Option<()> {
+    pipe(mut ui, (), { ui => ui.div { d => d.add(int_input) } }) { _, n => "${factorial(n)}" }
+}
+
+fn up(mut ui: concur.Ui) -> Option<()> { ui.button("Up") }
+
+fn clicks(mut ui: concur.Ui) -> Option<()> {
+    pipe(mut ui, 0i64, up) { count, _ =>
+        count += 1
+        " $count"
+    }
+}
+
+fn click_factorials(mut ui: concur.Ui) -> Option<()> {
+    pipe(mut ui, 0i64, up) { count, _ =>
+        count += 1
+        " ${factorial(count)}"
+    }
+}
+
+fn up_or_down(mut ui: concur.Ui) -> Option<i64> {
+    ui.div { d =>
+        d.button("Up") { 1 }
+        d.button("Down") { -1 }
+    }
+}
+
+fn up_down(mut ui: concur.Ui) -> Option<()> {
+    pipe(mut ui, 0i64, up_or_down) { count, by =>
+        count += by
+        "$count"
+    }
+}
+
+@derive(Copy)
+enum Count { Up, Down, Reset }
+
+fn count_buttons(mut ui: concur.Ui) -> Option<Count> {
+    ui.div { d =>
+        d.button("Up") { .Up }
+        d.button("Down") { .Down }
+        d.button("Reset") { .Reset }
+    }
+}
+
+fn up_down_reset(mut ui: concur.Ui) -> Option<()> {
+    pipe(mut ui, 0i64, count_buttons) { count, what =>
+        match what { .Up => count += 1, .Down => count -= 1, .Reset => count = 0 }
+        "$count"
+    }
+}
+
+/// The calculator of `calc.blood`, once more as a pipe.
+fn calculator(mut ui: concur.Ui) -> Option<()> {
+    let stack: Vec<i64> = []
+    pipe(mut ui, move stack, examples.calc.buttons) { stack, key => "${examples.calc.press(mut stack, key)}" }
+}
+
+fn part(mut d: concur.Node<()>, title: str, program: (mut concur.Ui) -> Option<()>) {
+    d.section { d =>
+        d.h3 { d => d.text(title) }
+        d.add(program)
+    }
+}
+
+pub fn pipes(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        // Whichever ends first ends them all. Only the second one does.
+        ui.div { d =>
+            d.p { d =>
+                d.text("Inspired by ")
+                d.a { d => d.href("https://www.altocumulus.org/Fudgets/Intro/"); d.text("Your first 8 Fudgets programs") }
+            }
+            part(mut d, "Hello world", hello)
+            part(mut d, "Hello world with a quit button", hello_quit)
+            part(mut d, "Cat", cat)
+            part(mut d, "Factorial", factorials)
+            part(mut d, "Factorial with a layout", factorials_below)
+            part(mut d, "Click counter", clicks)
+            part(mut d, "Clicks and factorial", click_factorials)
+            part(mut d, "Up and down", up_down)
+            part(mut d, "Up, down and reset", up_down_reset)
+            part(mut d, "Postfix calculator", calculator)
+        }?
+        ui.div { d =>
+            d.p { d => d.text("Application exited") }
+            d.button("Restart") { () }
+        }
+    }
+}
+
+test "values go through the pipes" {
+    assert factorial(5) == 120 && factorial(0) == 1 && factorial(-3) == 1 && factorial(1_000_000_000_000) == 0
+    let page = concur.Page.open(cat)
+    page.input("input", "x")
+    page.key("input", "Enter")
+    page.input("input", "12")
+    page.key("input", "Enter")
+    assert page.text() == " 12"
+    let page = concur.Page.open(click_factorials)
+    for _ in 0..4 { page.click("Up") }
+    assert page.text() == "Up  24"
+    let page = concur.Page.open(up_down_reset)
+    page.click("Down")
+    page.click("Down")
+    assert page.text().ends_with("-2")
+    page.click("Reset")
+    assert page.text().ends_with("0")
+    let page = concur.Page.open(calculator)
+    for key in ["6", "⏎", "7", "*"] { page.click(key) }
+    assert page.text().ends_with("42")
+}
+
+test "quit ends them all" {
+    let page = concur.Page.open(pipes)
+    page.click("Quit")
+    assert page.text() == "Application exited Restart"
+    page.click("Restart")
+    assert page.count("section") == 10
+}

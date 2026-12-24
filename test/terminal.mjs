@@ -184,24 +184,98 @@ const examples = {
     assert.match(screen("-e"), /\x1b\[[\d;]*43m/);
     await shows("Your best snake was");
   },
+  "7guis": async () => {
+    tmux("resize-window", "-x", "70", "-y", "40");
+    await shows("[Reset]");
+    await click("[Count]");
+    await shows("1 [Count]");
+    await click("5 ");
+    await press("End", "C-u");
+    await type("100");
+    await shows("212");
+    await shows(/[1-9]\.\d s/);
+  },
+  pocket: async () => {
+    for (const key of ["7", "*", "6", "="]) await click(`[${key}]`);
+    await shows(/^42\b/);
+  },
+  names: async () => {
+    await press("Tab");
+    await shows("[ ▾]");
+    await press("Down", "Down");
+    await shows("[Mustermann, Max ▾]");
+    await press("Tab", "Tab", "C-u");
+    await type("Meier");
+    await click("[Update]");
+    await shows("[Meier, Max ▾]");
+    await click("[Delete]");
+    await shows("[ ▾]");
+  },
+  cells: async () => {
+    tmux("resize-window", "-x", "80", "-y", "30");
+    await shows("Together");
+    await click("0.5", { count: 2 });
+    await press("C-u");
+    await type("2");
+    await press("Enter");
+    await shows("B2: 0.8");
+    await shows(/Together +17 +28/);
+    await press("Down", "Down", "Down");
+    await type("=max(d1:d3)");
+    await press("Enter");
+    await shows(/^5 +28/m);
+    // The screen follows the cell.
+    await press(...Array(30).fill("Down"));
+    await shows(/^36\b/m);
+  },
+  pipes: async () => {
+    await press("Tab", "Tab", "Tab");
+    await type("5");
+    await press("Enter");
+    await shows("120");
+    await click("[Quit]");
+    await shows("Application exited");
+  },
+  tree: async () => {
+    await shows("[⠿] [▾] Fruits\n   [⠿] Apple");
+    await press("Tab", "Tab", "Down");
+    await shows("Fruits (Banana, Apple)");
+    await press("Right");
+    await shows("Fruits (Banana (Apple))");
+  },
+  elsewhere: async () => {
+    await press("Enter");
+    await shows("[You have clicked 1 times]");
+    await click("[Count: 0]");
+    await shows("[Count: 1] [Count: 1]");
+  },
+  replica: async () => {
+    await type("milk");
+    await press("Enter");
+    await click("[ ] milk");
+    await shows("[x] milk");
+    await click("[Go next]");
+    await click("[b]");
+    await shows("You chose b");
+  },
 };
 
 const others = {
   "the menu opens an example and comes back": async () => {
     await start(program);
-    await shows("[snake]");
-    await press("BTab", "BTab", "Enter");
-    await shows("Press enter to continue");
+    await shows("[replica]");
+    await press("BTab", "Enter");
+    await shows("Todos with a filter");
     await press("Escape");
-    await shows("[snake]");
+    await shows("[replica]");
   },
   "a small window scrolls to the focus, and may change its size": async () => {
     await start(program, [40, 8]);
     await shows("[hello]");
     await press("BTab");
-    await shows("[snake]");
+    await shows("[replica]");
     assert.ok(!screen().includes("[hello]"));
-    tmux("resize-window", "-x", "60", "-y", "26");
+    tmux("resize-window", "-x", "60", "-y", "34");
     await shows("[hello]");
   },
   "leaving gives the terminal back": async () => {
@@ -233,7 +307,7 @@ const check = async (name, test) => {
 };
 for (const [name, test] of Object.entries(examples)) await check(name, async () => {
   await start(`${program} ${name}`);
-  await shows("Escape to go back");
+  while (tmux("display", "-p", "#{alternate_on}").trim() !== "1") await sleep(20);
   await test();
 });
 for (const [name, test] of Object.entries(others)) await check(name, test);

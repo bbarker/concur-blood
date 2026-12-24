@@ -1,0 +1,233 @@
+/// The first four of the 7GUIs (https://eugenkiss.github.io/7guis/): counter, temperature converter,
+/// flight booker and timer. The other three are in `crud.blood`, `circles.blood` and `cells.blood`;
+/// upstream has only placeholders for them.
+namespace examples.seven_guis
+
+fn counter(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0u64) { ui, n =>
+        ui.div { d =>
+            d.text("$n ")
+            d.button("Count") { n + 1 }
+        }
+    }
+}
+
+/// What is in the two fields. A field keeps the text that was typed, so that the conversion back
+/// does not change it.
+struct Degrees { c: str, f: str }
+
+/// Two digits after the point are enough, and none are shown if there are none.
+fn shown(x: f64) -> str {
+    let text = "${(x * 100.0).round() / 100.0}"
+    if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+}
+
+fn number(text: str) -> Option<f64> { try std.num.parse_f64(text.trim()) }
+
+/// A field that shows `now`, and is `.Some` with what was typed when something was.
+fn typed(mut s: concur.Sig, label: str, now: str) -> Option<str> {
+    let none: Option<str> = .None
+    s.hold(move none) { ui =>
+        ui.label { d =>
+            d.input { d =>
+                d.size("8")
+                d.value(now)
+                d.on_input { text => .Some(text.clone()) }
+            }
+            d.text(" $label ")
+        }
+    }
+}
+
+fn temperature(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.loop_s(Degrees { c: "5", f: "41" }) { s, now =>
+            let c = typed(mut s, "Celsius =", now.c)
+            let f = typed(mut s, "Fahrenheit", now.f)
+            match (c, f) {
+                (.Some(c), _) => {
+                    let other = number(c).map { move x => shown(x * 9.0 / 5.0 + 32.0) }
+                    Degrees { c: c.clone(), f: other ?? now.f.clone() }
+                }
+                (_, .Some(f)) => {
+                    let other = number(f).map { move x => shown((x - 32.0) * 5.0 / 9.0) }
+                    Degrees { c: other ?? now.c.clone(), f: f.clone() }
+                }
+                _ => now.clone(),
+            }
+        }
+    }
+}
+
+struct Trip { one_way: bool, out: str, back: str }
+
+/// A date like 27.03.2014 as a number that grows with time, or `.None` if it is not a date.
+fn day(date: str) -> Option<u64> {
+    let parts: Vec<u64> = []
+    for part in date.split(".") {
+        let n: Option<u64> = try std.text.parse_u64(part)
+        parts.push(n?)
+    }
+    if date.len() != 10 || parts.len() != 3 { return .None }
+    let (d, m, y) = (parts[0], parts[1], parts[2])
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+    let days = match m { 2 => if leap { 29u64 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 }
+    if d == 0 || d > days || m == 0 || m > 12 { return .None }
+    .Some(y * 10_000 + m * 100 + d)
+}
+
+fn date_field(mut s: concur.Sig, label: str, date: str, valid: bool, disabled: bool) -> str {
+    s.hold(date.clone()) { ui =>
+        ui.div { d =>
+            d.style("padding: 5px 0")
+            d.input { d =>
+                d.aria_label(label)
+                d.value(date)
+                d.disabled(disabled)
+                if !valid {
+                    d.style("background: lightcoral; color: black")
+                    d.attr("aria-invalid", "true")
+                }
+                d.on_input { text => text.clone() }
+            }
+        }
+    }
+}
+
+/// Finishes with the message for the trip that was booked.
+fn book(mut ui: concur.Ui) -> Option<str> {
+    ui.demand_loop(Trip { one_way: true, out: "27.03.2014", back: "27.03.2014" }) { s, trip =>
+        let one_way = s.hold(trip.one_way) { ui =>
+            ui.select { d =>
+                d.aria_label("Kind of flight")
+                d.value(if trip.one_way { "oneway" } else { "return" })
+                d.on_change { kind => kind == "oneway" }
+                d.option { d => d.attr("value", "oneway"); d.text("one-way flight") }
+                d.option { d => d.attr("value", "return"); d.text("return flight") }
+            }
+        }
+        let (leaves, returns) = (day(trip.out), day(trip.back))
+        let out = date_field(mut s, "Flight out", trip.out, leaves.is_some(), false)
+        let back = date_field(mut s, "Flight back", trip.back, one_way || returns.is_some(), one_way)
+        let possible = leaves.is_some() && (one_way || (returns.is_some() && (returns ?? 0) >= (leaves ?? 0)))
+        let booked = s.fire_once { ui => ui.button_with { d => d.disabled(!possible); d.on_click() { () }; d.text("Book") } }
+        if booked.is_some() {
+            .Done(if one_way { "You have booked a one-way flight on $out." } else { "You have booked a flight on $out, and back on $back." })
+        } else {
+            .Next(Trip { one_way, out, back })
+        }
+    }
+}
+
+fn flight(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let message = book(mut ui)?
+        ui.div { d =>
+            d.text("$message ")
+            d.button("Book another") { () }
+        }
+    }
+}
+
+/// Milliseconds.
+struct Timing { elapsed: u64, duration: u64 }
+
+fn timer(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.loop_s(Timing { elapsed: 0, duration: 15_000 }) { s, t =>
+            s.div { s =>
+                s.text("Elapsed time: ")
+                s.display { ui => ui.progress { d => d.aria_label("Elapsed time"); d.max("${t.duration}"); d.attr("value", "${if t.elapsed < t.duration { t.elapsed } else { t.duration }}") } }
+            }
+            s.div { s => s.text("${t.elapsed / 1000}.${t.elapsed / 100 % 10} s") }
+            let duration = s.hold(t.duration) { ui =>
+                ui.label { d =>
+                    d.text("Duration: ")
+                    d.input { d =>
+                        d.kind("range")
+                        d.min("100")
+                        d.max("30000")
+                        d.attr("step", "100")
+                        d.value("${t.duration}")
+                        d.on_input { text => (try std.text.parse_u64(text)).ok() ?? t.duration }
+                    }
+                }
+            }
+            // Once the time is up, this waits until something else changes.
+            let elapsed = s.hold(t.elapsed) { ui =>
+                if t.elapsed >= duration { return ui.never() }
+                ui.delay(100)?
+                .Some(t.elapsed + 100)
+            }
+            let reset = s.div { s => s.fire_once { ui => ui.button("Reset") } }
+            Timing { elapsed: if reset.is_some() { 0 } else { elapsed }, duration }
+        }
+    }
+}
+
+fn frame(mut d: concur.Node<()>, title: str, task: (mut concur.Ui) -> Option<()>) {
+    d.section { d =>
+        d.style("max-width: 500px; padding: 10px; margin-bottom: 10px; border: 1px solid lightgray")
+        d.h3 { d => d.text(title) }
+        d.add(task)
+    }
+}
+
+pub fn seven_guis(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        frame(mut d, "Counter", counter)
+        frame(mut d, "Temperature converter", temperature)
+        frame(mut d, "Flight booker", flight)
+        frame(mut d, "Timer", timer)
+    }
+}
+
+test "the counter counts" {
+    let page = concur.Page.open(counter)
+    page.click("Count")
+    page.click("Count")
+    assert page.text() == "2  Count"
+}
+
+test "each temperature follows the other, and what is typed stays" {
+    let page = concur.Page.open(temperature)
+    page.input_nth("input", 0, "100")
+    assert page.html().contains(".value=\"212\"")
+    page.input_nth("input", 0, "36.60")
+    assert page.html().contains(".value=\"36.60\"") && page.html().contains(".value=\"97.88\"")
+    page.input_nth("input", 0, "warm")
+    assert page.html().contains(".value=\"97.88\"")
+    page.input_nth("input", 1, "0")
+    assert page.attr("input", "value") == "-17.78"
+}
+
+test "a flight must have dates, and the way back comes later" {
+    assert day("29.02.2024").is_some() && day("29.02.2023").is_none() && day("1.2.2024").is_none()
+    let page = concur.Page.open(flight)
+    page.click("Book")
+    assert page.text().starts_with("You have booked a one-way flight on 27.03.2014.")
+    page.click("Book another")
+    page.input_nth("input", 0, "31.04.2014")
+    assert page.count("[aria-invalid]") == 1 && page.count("button[disabled]") == 1
+    page.input_nth("input", 0, "30.04.2014")
+    assert page.count("[aria-invalid]") == 0 && page.count("input[disabled]") == 1
+    page.change("select", "return")
+    assert page.count("input[disabled]") == 0 && page.count("button[disabled]") == 1
+    page.input_nth("input", 1, "02.05.2014")
+    page.click("Book")
+    assert page.text().starts_with("You have booked a flight on 30.04.2014, and back on 02.05.2014.")
+}
+
+test "the timer runs, stops at its duration and starts again" {
+    let page = concur.Page.open(timer)
+    page.answer("delay", "")
+    page.answer("delay", "")
+    assert page.text().contains("0.2 s")
+    page.input("input", "300")
+    page.answer("delay", "")
+    assert page.text().contains("0.3 s")
+    assert page.waiting().is_empty()
+    page.click("Reset")
+    assert page.text().contains("0.0 s")
+    assert page.waiting() == ["delay 100"]
+}

@@ -34,3 +34,40 @@ test "a loop hands its result to the next round" {
     page.click("Decrement")
     assert page.text_of("p") == "State: 1"
 }
+
+fn answered(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.add { ui =>
+            let answer = ui.call("fetch", "x")?
+            ui.text(answer.ok() ?? "")
+        }
+        d.button_with { d => d.disabled(true); d.text("dead") }
+    }
+}
+
+test "a click that nothing listens to changes nothing" {
+    let page = Page.open(answered)
+    page.answer("fetch", "got it")
+    page.click("dead")
+    assert page.text() == "got it dead"
+}
+
+fn entered(mut ui: Ui) -> Option<()> {
+    ui.forever(0u64) { ui, times =>
+        ui.div { d =>
+            d.on("mouseenter") { _ => .Some(times + 1) }
+            d.on_click() { times + 10 }
+            d.span { d => d.text("$times") }
+        }
+    }
+}
+
+test "entering an element is not entering the one around it" {
+    let page = Page.open(entered)
+    let _ = page.send("span", 0, "mouseenter", Event.none())
+    assert page.text() == "0"
+    let _ = page.send("div", 0, "mouseenter", Event.none())
+    assert page.text() == "1"
+    page.click("span")
+    assert page.text() == "11"
+}

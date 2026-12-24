@@ -4,10 +4,12 @@ Concur for Blood is a port. The design, the examples and parts of the code come 
 
 ## Concur for PureScript
 
-[purescript-concur-core](https://github.com/purescript-concur/purescript-concur-core), [purescript-concur-react](https://github.com/purescript-concur/purescript-concur-react), [purescript-concur-signals](https://github.com/purescript-concur/purescript-concur-signals): the library's design, and the examples in `examples/` whose upstream is named on the examples page.
+[purescript-concur-core](https://github.com/purescript-concur/purescript-concur-core), [purescript-concur-react](https://github.com/purescript-concur/purescript-concur-react), [purescript-concur-signals](https://github.com/purescript-concur/purescript-concur-signals): the library's design, and the examples in `examples/` whose upstream is named on the examples page. [concur-7guis](https://github.com/ajnsit/concur-7guis): `seven_guis`. [purescript-concur-vdom-starter](https://github.com/purescript-concur/purescript-concur-vdom-starter): `pocket_calc`. [cocoa](https://github.com/ajnsit/cocoa), which is Concur for Koka: a part of `elsewhere`.
 
 ```text
 Copyright (c) 2017-2024 Anupam Jain
+Copyright (c) 2018 Anupam Jain (cocoa)
+Copyright (c) 2019 Anupam Jain (concur-7guis, purescript-concur-vdom-starter)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -30,10 +32,11 @@ SOFTWARE.
 
 ## Concur for Haskell
 
-[concur](https://github.com/ajnsit/concur): the examples `click_counter`, `todomvc`, `jumper`, `hilo`, `splits`, `menu`, `multi_entry` and `snake` (its first part). Upstream's pictures are not used.
+[concur](https://github.com/ajnsit/concur): the examples `click_counter`, `todomvc`, `jumper`, `hilo`, `splits`, `menu`, `multi_entry`, `snake` (its first part), `squares` and a part of `elsewhere`. Upstream's pictures are not used. [concur-react-examples](https://github.com/concurhaskell/concur-react-examples): `pipes`. [concur-react-sortable-tree](https://github.com/concurhaskell/concur-react-sortable-tree): `sortable_tree`. [concur-replica](https://github.com/concurhaskell/concur-replica): `replica`.
 
 ```text
 Copyright (C) 2017 Anupam Jain
+Copyright (C) 2019 Philip Kamenarsky (concur-replica)
 
 All rights reserved.
 
@@ -64,6 +67,10 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Concur for JavaScript, Concur for Rust and Concur UI
+
+[concur-js](https://github.com/ajnsit/concur-js), [concurse](https://github.com/ajnsit/concurse) and [purescript-concur-ui](https://github.com/purescript-concur/purescript-concur-ui) have no licence. `javascript`, a part of `elsewhere`, and `layout` do what their examples do, and were written anew.
 
 ## js-framework-benchmark
 

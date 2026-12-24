@@ -1,0 +1,117 @@
+/// The examples of Concur for JavaScript, in their menu: https://github.com/ajnsit/concur-js
+namespace examples.javascript
+
+fn hello_world(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        ui.button("Click me")?
+        ui.div { d =>
+            d.span { d => d.text("Hello Concur! ") }
+            d.button("Restart?") { () }
+        }
+    }
+}
+
+@derive(std.Json)
+struct Dog { message: str }
+
+/// The address of a picture in the answer of dog.ceo.
+fn picture(json: str) -> Result<str, str> {
+    let dog: Result<Dog, std.json.Bad> = try std.json.decode<Dog>(json)
+    match dog {
+        .Ok(dog) => if dog.message.starts_with("https://") { .Ok(dog.message.clone()) } else { .Err("no picture") },
+        .Err(bad) => .Err(bad.format()),
+    }
+}
+
+/// Shows something while a widget has not finished.
+fn loader<A: std.Clone + std.Storable>(mut ui: concur.Ui, message: str, widget: (mut concur.Ui) -> Option<A>) -> Option<A> {
+    ui.div { d =>
+        d.add(widget)
+        d.div { d => d.text(message) }
+    }
+}
+
+fn random_dog(mut ui: concur.Ui) -> Option<()> {
+    let answer = loader(mut ui, "Fetching a good boy...") { ui => ui.fetch("https://dog.ceo/api/breeds/image/random") }?
+    let found: Result<str, str> = match answer { .Ok(json) => picture(json), .Err(problem) => .Err(problem.clone()) }
+    match found {
+        .Ok(url) => ui.a { d =>
+            d.href(url)
+            d.img { d => d.src(url); d.alt("A random dog"); d.width("300") }
+        },
+        .Err(problem) => ui.p { d => d.text("No dog came: $problem") },
+    }
+}
+
+/// A button that has to rest for `milliseconds` before it can be clicked.
+fn throttled(mut ui: concur.Ui, label: str, milliseconds: u64) -> Option<()> {
+    ui.orr { d =>
+        d.button_with { d => d.disabled(true); d.text(label) }
+        d.add { ui => ui.delay(milliseconds) }
+    }?
+    ui.button(label)
+}
+
+fn good_boy(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        ui.div { d =>
+            d.add { ui => throttled(mut ui, "Show me another dog", 2000) }
+            d.add(random_dog)
+        }
+    }
+}
+
+fn many_buttons(mut ui: concur.Ui, count: u64) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        ui.button("Show a list of $count buttons")?
+        let n = ui.div { d => for i in 0..count { d.button("$i") { i } } }?
+        ui.div { d =>
+            d.text("You clicked button #$n ")
+            d.button("Restart?") { () }
+        }
+    }
+}
+
+@derive(Copy)
+enum Choice { Hello, Dogs, Buttons }
+
+pub fn javascript(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let choice = ui.div { d =>
+            d.div { d => d.button("Hello World") { Choice.Hello } }
+            d.div { d => d.button("Good Boy") { .Dogs } }
+            d.div { d => d.button("Huge Button List") { .Buttons } }
+        }?
+        ui.div { d =>
+            d.add { ui => match choice { .Hello => hello_world(mut ui), .Dogs => good_boy(mut ui), .Buttons => many_buttons(mut ui, 10_000) } }
+            d.hr { _ => {} }
+            d.button("BACK TO MAIN MENU") { () }
+        }
+    }
+}
+
+test "the menu leads to each example and back" {
+    let page = concur.Page.open(javascript)
+    page.click("Hello World")
+    page.click("Click me")
+    assert page.text().starts_with("Hello Concur!  Restart?")
+    page.click("BACK TO MAIN MENU")
+    page.click("Good Boy")
+    assert page.waiting() == ["delay 2000", "fetch https://dog.ceo/api/breeds/image/random"]
+    page.answer("fetch", "{\"message\": \"https://images.dog.ceo/a.jpg\", \"status\": \"success\"}")
+    assert page.attr("img", "src") == "https://images.dog.ceo/a.jpg"
+    // The button has to wait.
+    page.click("Show me another dog")
+    assert page.count("img") == 1
+    page.answer("delay", "")
+    page.click("Show me another dog")
+    assert page.count("img") == 0 && page.text().contains("Fetching a good boy...")
+    page.answer("fetch", "{\"message\": \"javascript:alert(1)\"}")
+    assert page.text().contains("No dog came: no picture")
+    page.click("BACK TO MAIN MENU")
+    assert page.waiting().is_empty()
+    page.click("Huge Button List")
+    page.click("Show a list of 10000 buttons")
+    page.click("9876")
+    assert page.text().starts_with("You clicked button #9876")
+}

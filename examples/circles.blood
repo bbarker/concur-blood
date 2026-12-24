@@ -1,0 +1,168 @@
+/// The sixth of the 7GUIs: circles that are made with a click, with undo and redo.
+namespace examples.circles
+
+@derive(Copy)
+struct Circle { x: f64, y: f64, r: f64 }
+
+const WIDTH: f64 = 560.0
+const HEIGHT: f64 = 280.0
+
+/// Every state of the picture so far, and which of them is shown.
+struct Drawing { states: Vec<Vec<Circle>>, at: u64 = 0 }
+
+fn Drawing.circles(d: Drawing) -> Vec<Circle> { d.states[d.at].clone() }
+
+/// Goes on from the state that is shown. What was undone is gone.
+fn Drawing.push(mut d: Drawing, move circles: Vec<Circle>) {
+    d.states.truncate(d.at + 1)
+    d.states.push(move circles)
+    d.at += 1
+}
+
+/// The circle around a point whose middle is nearest to it.
+fn nearest(circles: [Circle], x: f64, y: f64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let distance = 0.0
+    for i in 0..circles.len {
+        let c = circles[i]
+        let to = ((c.x - x) * (c.x - x) + (c.y - y) * (c.y - y)).sqrt()
+        if to <= c.r && (best.is_none() || to < distance) {
+            best = .Some(i)
+            distance = to
+        }
+    }
+    best
+}
+
+enum Act { Point(Option<u64>), Make(Circle), Open(u64), Undo, Redo }
+
+/// Draws the circles. `lit` is the one that is filled.
+fn picture<A: std.Storable>(mut d: concur.Node<A>, circles: [Circle], lit: Option<u64>, handlers: (mut concur.Node<A>) -> ()) {
+    d.svg { d =>
+        d.role("img")
+        d.aria_label("${circles.len} circles")
+        d.attr("viewBox", "0 0 ${WIDTH.to_u64()} ${HEIGHT.to_u64()}")
+        d.style("display: block; width: ${WIDTH.to_u64()}px; height: ${HEIGHT.to_u64()}px; border: 1px solid gray; margin: .5rem 0")
+        handlers(mut d)
+        for i in 0..circles.len {
+            d.svg_circle { d =>
+                // The pointer is measured from the corner of the picture, whatever it is over.
+                d.style("pointer-events: none")
+                d.cx("${circles[i].x}")
+                d.cy("${circles[i].y}")
+                d.r("${circles[i].r}")
+                d.stroke("currentColor")
+                d.fill(if lit == .Some(i) { "gray" } else { "transparent" })
+            }
+        }
+    }
+}
+
+fn draw(mut ui: concur.Ui, drawing: Drawing, pointed: Option<u64>) -> Option<Act> {
+    let circles = drawing.circles()
+    ui.div { d =>
+        d.button_with { d => d.disabled(drawing.at == 0); d.on_click() { .Undo }; d.text("Undo") }
+        d.button_with { d => d.disabled(drawing.at + 1 == drawing.states.len()); d.on_click() { .Redo }; d.text("Redo") }
+        picture(mut d, circles, pointed) { d =>
+            d.on("mousemove") { e =>
+                let now = nearest(circles, e.x, e.y)
+                if now == pointed { .None } else { .Some(.Point(now)) }
+            }
+            d.on("mouseleave") { _ => if pointed.is_some() { .Some(.Point(.None)) } else { .None } }
+            d.on("click") { e =>
+                .Some(match nearest(circles, e.x, e.y) { .Some(i) => .Open(i), .None => .Make(Circle { x: e.x, y: e.y, r: 20.0 }) })
+            }
+            d.on_only("contextmenu") { e => nearest(circles, e.x, e.y).map { move i => Act.Open(i) } }
+        }
+        d.p { d => d.text("Click to make a circle. Click a circle to change its size.") }
+    }
+}
+
+/// Finishes with the new radius of circle `i` when the slider is closed. All the changes in between
+/// are one step for undo.
+fn resize(mut ui: concur.Ui, circles: Vec<Circle>, i: u64) -> Option<f64> {
+    ui.loop_state(circles[i].r) { ui, r =>
+        let now = circles.clone()
+        now[i].r = r
+        ui.div { d =>
+            d.on_key("Escape") { .Done(r) }
+            picture(mut d, now, .Some(i)) { _ => {} }
+            d.label { d =>
+                d.text("Diameter of the circle at (${now[i].x.to_u64()}, ${now[i].y.to_u64()}): ")
+                d.input { d =>
+                    d.kind("range")
+                    d.min("4")
+                    d.max("200")
+                    d.value("${(r * 2.0).to_u64()}")
+                    d.on_input { text => .Next(((try std.text.parse_u64(text)).ok() ?? 40).to_f64() / 2.0) }
+                }
+            }
+            d.text(" ")
+            d.button("Done") { .Done(r) }
+        }
+    }
+}
+
+struct Now { drawing: Drawing, pointed: Option<u64> }
+
+pub fn circles(mut ui: concur.Ui) -> Option<()> {
+    let start = Now { drawing: Drawing { states: [[]] }, pointed: .None }
+    ui.forever(move start) { ui, now =>
+        let act = draw(mut ui, now.drawing, now.pointed)?
+        let next = now.clone()
+        let circles = now.drawing.circles()
+        match act {
+            .Point(i) => next.pointed = i,
+            .Make(circle) => {
+                next.pointed = .Some(circles.len())
+                circles.push(circle)
+                next.drawing.push(move circles)
+            }
+            .Open(i) => {
+                // The slider takes the place of the drawing until it is done.
+                let r = resize(mut ui, circles, i)?
+                if r != circles[i].r {
+                    circles[i].r = r
+                    next.drawing.push(move circles)
+                }
+            }
+            .Undo => {
+                next.drawing.at -= 1
+                next.pointed = .None
+            }
+            .Redo => next.drawing.at += 1,
+        }
+        .Some(next)
+    }
+}
+
+fn at(x: f64, y: f64) -> concur.Event {
+    let e = concur.Event.none()
+    e.x = x
+    e.y = y
+    e
+}
+
+test "circles are made, resized, undone and redone" {
+    let page = concur.Page.open(circles)
+    let _ = page.send("svg:svg", 0, "click", at(100.0, 100.0))
+    let _ = page.send("svg:svg", 0, "click", at(150.0, 100.0))
+    assert page.count("svg:circle") == 2
+    let _ = page.send("svg:svg", 0, "mousemove", at(110.0, 100.0))
+    assert page.attr("svg:circle", "fill") == "gray"
+    let _ = page.send("svg:svg", 0, "contextmenu", at(100.0, 105.0))
+    page.input("input", "100")
+    page.input("input", "120")
+    assert page.attr("svg:circle", "r") == "60.0"
+    page.click("Done")
+    page.click("Undo")
+    assert page.attr("svg:circle", "r") == "20.0"
+    page.click("Undo")
+    assert page.count("svg:circle") == 1
+    page.click("Redo")
+    page.click("Redo")
+    assert page.attr("svg:circle", "r") == "60.0" && page.count("button[disabled]") == 1
+    page.click("Undo")
+    let _ = page.send("svg:svg", 0, "click", at(300.0, 200.0))
+    assert page.count("svg:circle") == 3 && page.count("button[disabled]") == 1
+}

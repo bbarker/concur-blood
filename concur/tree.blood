@@ -293,7 +293,7 @@ fn Ui.name_of(ui: Ui, id: u64) -> view str { ui.names.keys_view()[id] }
 /// Lists the elements that fit, in document order.
 ///
 /// `what` is either the whole text of an element, in which case the innermost ones with that text
-/// are meant, or a small selector: `tag`, `#id`, `.class` and `[attribute=value]`
+/// are meant, or a small selector: `tag`, `#id`, `.class`, `[attribute]` and `[attribute=value]`
 /// (`*=` for a part of the value), alone or written together. Elements inside others are given
 /// with a space: `"li .edit"`.
 fn Tree.seek(t: Tree, ui: Ui, what: str) -> Vec<u64> {
@@ -379,12 +379,13 @@ fn Tree.fits(t: Tree, ui: Ui, node: u64, part: str) -> bool {
         } else if boxed {
             let eq = word.find("=") ?? word.len()
             let name: str = word[1..eq]
-            let value: str = if eq < word.len() { word[eq + 1..] } else { "" }
             end += 1
-            if name.ends_with("*") {
-                (t.attr(ui, node, name[..name.len() - 1]) ?? "").contains(value)
+            if eq == word.len() {
+                t.attr(ui, node, name).is_some()
+            } else if name.ends_with("*") {
+                (t.attr(ui, node, name[..name.len() - 1]) ?? "").contains(word[eq + 1..])
             } else {
-                (t.attr(ui, node, name) ?? "") == value
+                t.attr(ui, node, name) is .Some(value) && value == word[eq + 1..]
             }
         } else {
             word == "*" || ui.name_of(t.nodes[node].tag) == word

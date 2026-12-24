@@ -62,7 +62,7 @@ function launch(program, args, pattern) {
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /// Opens a browser with one page. The page has `goto`, `eval`, `click`, `type`, `press` (for so
-/// many milliseconds),
+/// many milliseconds), `mouse` (a click at a place), `drag` (from the first of some places to the last),
 /// `screenshot`, `errors` (console errors and uncaught exceptions) and `close`.
 export async function open(name, { width = 1000, height = 800, touch = false } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "concur-"));
@@ -105,6 +105,14 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
         await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
         for (let i = 1; i <= count; i++) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: i });
       },
+      drag: async (points) => {
+        for (const [i, [x, y]] of points.entries()) {
+          await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: i ? "left" : "none", buttons: i ? 1 : 0 });
+          if (i === 0) await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+        }
+        const [x, y] = points.at(-1);
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      },
       press: key,
       screenshot: async (file) => fs.writeFileSync(file, Buffer.from((await send("Page.captureScreenshot", {})).data, "base64")),
       quit: () => browser.send("Browser.close").catch(() => {}),
@@ -130,6 +138,8 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
       goto: (url) => browser.send("browsingContext.navigate", { context, url, wait: "complete" }),
       mouse: (x, y, count = 1) => browser.send("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", actions: [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) },
         ...Array.from({ length: count }, () => [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]).flat()] }] }),
+      drag: (points) => browser.send("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", actions: [
+        ...points.flatMap(([x, y], i) => [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) }, ...i ? [] : [{ type: "pointerDown", button: 0 }]]), { type: "pointerUp", button: 0 }] }] }),
       press: (k, ms = 0) => browser.send("input.performActions", { context, actions: [{ type: "key", id: "keys", actions: [{ type: "keyDown", value: KEYS[k] ?? k }, { type: "pause", duration: ms }, { type: "keyUp", value: KEYS[k] ?? k }] }] }),
       screenshot: async (file) => fs.writeFileSync(file, Buffer.from((await browser.send("browsingContext.captureScreenshot", { context })).data, "base64")),
       quit: () => browser.send("browser.close").catch(() => {}),

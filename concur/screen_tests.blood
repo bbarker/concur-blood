@@ -138,3 +138,31 @@ test "a click puts the cursor into a field that shows the end of its text" {
     screen.press("Enter")
     assert screen.text() == "abcdefghi-jklmnopqrstuvwxyz"
 }
+
+fn pick_app(mut ui: Ui) -> Option<()> {
+    ui.forever("") { ui, picked =>
+        ui.div { d =>
+            d.style("padding-left: 16px")
+            d.select { d =>
+                d.value(picked)
+                d.on_change { value => value.clone() }
+                for name in ["a", "b"] { d.option { d => d.text(name) } }
+            }
+            d.div { d =>
+                d.on_mouse_up() { "b" }
+                d.text("picked: $picked")
+            }
+        }
+    }
+}
+
+test "nothing is picked until the user does, and a mouse button is let go where it is let go" {
+    let screen = Screen.open(pick_app, 40, 5)
+    assert screen.text() == "  [ ▾]\n  picked:"
+    screen.press("ArrowDown")
+    assert screen.text() == "  [a ▾]\n  picked: a"
+    screen.mouse_down(3, 0, Press { key: "" })
+    screen.mouse_up(3, 1, 1, Press { key: "" })
+    screen.settle()
+    assert screen.text() == "  [b ▾]\n  picked: b"
+}

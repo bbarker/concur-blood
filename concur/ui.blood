@@ -424,16 +424,18 @@ pub struct Handler {
 }
 
 /// The handlers for `event` on the way from the top of the page down `path`, which holds the place
-/// of each node among its siblings. The innermost comes first.
+/// of each node among its siblings. The innermost comes first. That the mouse enters or leaves an
+/// element says nothing about those around it, so for that only the element's own handlers count.
 pub fn Ui.handlers(ui: Ui, path: [u32], event: u64) -> Vec<Handler> {
     let found: Vec<Handler> = []
-    ui.find_handlers(ui.was, 0, ui.was.len(), path, 0, NOWHERE, event, mut found)
+    let own = match ui.name_of(event) { "mouseenter" | "mouseleave" | "pointerenter" | "pointerleave" => true, _ => false }
+    ui.find_handlers(ui.was, 0, ui.was.len(), path, 0, NOWHERE, event, own, mut found)
     found.reverse()
     found
 }
 
 /// Follows `path` from its `step`th part on, among the children in `b[at..end]`.
-fn Ui.find_handlers(ui: Ui, b: [u8], move at: u64, end: u64, path: [u32], step: u64, row: u64, event: u64, mut found: Vec<Handler>) {
+fn Ui.find_handlers(ui: Ui, b: [u8], move at: u64, end: u64, path: [u32], step: u64, row: u64, event: u64, own: bool, mut found: Vec<Handler>) {
     if step == path.len { return }
     for _ in 0..path[step] {
         if at < end { at += rec_size(b, at) }
@@ -441,22 +443,22 @@ fn Ui.find_handlers(ui: Ui, b: [u8], move at: u64, end: u64, path: [u32], step: 
     if at >= end { return }
     if rec_kind(b, at) == K_ROW {
         let whole = ui.rows[row_slot(b, at)].view_of()
-        ui.handlers_of(whole, 0, path, step, at, event, mut found)
+        ui.handlers_of(whole, 0, path, step, at, event, own, mut found)
     } else if rec_kind(b, at) == K_ELEMENT {
-        ui.handlers_of(b, at, path, step, row, event, mut found)
+        ui.handlers_of(b, at, path, step, row, event, own, mut found)
     }
 }
 
-fn Ui.handlers_of(ui: Ui, b: [u8], at: u64, path: [u32], step: u64, row: u64, event: u64, mut found: Vec<Handler>) {
+fn Ui.handlers_of(ui: Ui, b: [u8], at: u64, path: [u32], step: u64, row: u64, event: u64, own: bool, mut found: Vec<Handler>) {
     let kids = rec_kids(b, at)
-    let a = rec_attrs(b, at)
+    let a = if own && step + 1 < path.len { kids } else { rec_attrs(b, at) }
     while a < kids {
         if rec_kind(b, a) == K_HANDLER && rec_name(b, a) == event {
             found.push(Handler { at: a, row, only: rec_flags(b, a) & F_PREVENT.to_u8() != 0 })
         }
         a += rec_size(b, a)
     }
-    ui.find_handlers(b, kids, at + rec_size(b, at), path, step + 1, row, event, mut found)
+    ui.find_handlers(b, kids, at + rec_size(b, at), path, step + 1, row, event, own, mut found)
 }
 
 /// Delivers an event to the innermost of `handlers` that takes it, and says whether the browser

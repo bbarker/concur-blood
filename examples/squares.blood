@@ -1,0 +1,49 @@
+/// A square for each key, one after another. Q ends it. Upstream this draws in a window of its own
+/// with SDL; here the squares are a picture on the page.
+namespace examples.squares
+
+fn squares(mut ui: concur.Ui) -> Option<u64> {
+    ui.loop_state(0u64) { ui, count =>
+        let key = ui.div { d =>
+            d.p { d => d.text("Press any key. Q ends it.") }
+            d.svg { d =>
+                d.role("img")
+                d.aria_label("$count squares")
+                d.width("100%")
+                d.height("${(count / 40 + 1) * 10}")
+                for i in 0..count {
+                    d.svg_rect { d =>
+                        d.x("${i % 40 * 10}")
+                        d.y("${i / 40 * 10}")
+                        d.width("5")
+                        d.height("5")
+                        d.fill("currentColor")
+                    }
+                }
+            }
+            d.add { ui => ui.key_press("") }
+        }?
+        .Some(if key == "q" || key == "Q" { .Done(count) } else { .Next(count + 1) })
+    }
+}
+
+pub fn squares_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Start")?
+    ui.forever(()) { ui, _ =>
+        let count = squares(mut ui)?
+        ui.div { d =>
+            d.text("That was $count. ")
+            d.button("Again") { () }
+        }
+    }
+}
+
+test "each key adds a square" {
+    let page = concur.Page.open(squares_demo)
+    assert page.waiting().is_empty()
+    page.click("Start")
+    for key in ["a", " ", "Enter"] { page.answer("key", key) }
+    assert page.count("svg:rect") == 3
+    page.answer("key", "q")
+    assert page.text() == "That was 3.  Again"
+}

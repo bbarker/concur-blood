@@ -1,0 +1,118 @@
+/// A pocket calculator: `5 - 3 =` is 2. From the starter kit of Concur's virtual DOM backend.
+namespace examples.pocket_calc
+
+struct Status {
+    /// The number that is being typed.
+    typed: str = ""
+    memory: f64 = 0.0
+    operator: str = ""
+    shows: str = "0"
+}
+
+/// What the memory is after the number that was typed.
+///
+/// Upstream takes 0 if nothing was typed, so that `5 * - 3 =` is -3. Here the second operator
+/// takes the place of the first.
+fn Status.result(s: Status) -> f64 {
+    let typed: Option<f64> = try std.num.parse_f64(s.typed)
+    let .Some(n) = typed else { return s.memory }
+    match s.operator {
+        "+" => s.memory + n,
+        "-" => s.memory - n,
+        "*" => s.memory * n,
+        "/" => s.memory / n,
+        _ => n,
+    }
+}
+
+fn shown(x: f64) -> str {
+    if x != x || x - x != 0.0 { return "Error" }
+    // Without this, 0.1 + 0.2 is 0.30000000000000004.
+    let tidy = if x > -10000.0 && x < 10000.0 { (x * 10_000_000_000.0).round() / 10_000_000_000.0 } else { x }
+    let text = "$tidy"
+    if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+}
+
+fn Status.press(mut s: Status, key: str) {
+    match key {
+        "C" => {
+            s.typed = ""
+            s.shows = "0"
+        }
+        "AC" => s = Status {},
+        "+" | "-" | "*" | "/" => {
+            s.memory = s.result()
+            s.operator = key.clone()
+            s.typed = ""
+        }
+        "=" => {
+            let result = s.result()
+            s = Status { memory: result, shows: shown(result) }
+        }
+        _ => {
+            if key == "." && s.typed.contains(".") { return }
+            if s.typed == "0" && key != "." { s.typed = "" }
+            if s.typed == "" && key == "." { s.typed = "0" }
+            s.typed.push(key)
+            s.shows = s.typed.clone()
+        }
+    }
+}
+
+fn view(mut ui: concur.Ui, s: Status) -> Option<str> {
+    let rows: [[(str, str)]; 5] = [
+        [("7", "1"), ("8", "1"), ("9", "1"), ("/", "1")],
+        [("4", "1"), ("5", "1"), ("6", "1"), ("*", "1")],
+        [("1", "1"), ("2", "1"), ("3", "1"), ("-", "1")],
+        [("0", "2"), (".", "1"), ("+", "1")],
+        [("=", "2"), ("C", "1"), ("AC", "1")],
+    ]
+    ui.div { d =>
+        d.class("pocket")
+        d.div { d =>
+            d.role("status")
+            d.text(s.shows)
+        }
+        d.table { d =>
+            d.tbody { d =>
+                for row in rows {
+                    d.tr { d =>
+                        for (label, wide) in row {
+                            d.td { d =>
+                                d.attr("colspan", wide)
+                                d.button(label) { label.clone() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn pocket_calc(mut ui: concur.Ui) -> Option<()> { ui.tea(Status {}, view) { s, move key => s.press(key) } }
+
+fn after(keys: str) -> str {
+    let s = Status {}
+    for key in keys.split(" ") { s.press(key) }
+    s.shows
+}
+
+test "numbers are worked out from left to right" {
+    assert after("5 - 3 =") == "2"
+    assert after("1 2 + 3 * 2 =") == "30"
+    assert after("1 . 5 . 2 * 2 =") == "3.04"
+    assert after(". 1 + . 2 =") == "0.3"
+    assert after("5 * - 3 =") == "2"
+    assert after("9 / 0 =") == "Error"
+    assert after("5 + 3 C 4 =") == "9"
+    assert after("5 + 3 = AC + 1 =") == "1"
+    assert after("0 0 7") == "7"
+    assert after("2 + 2 = * 3 =") == "12"
+}
+
+test "the buttons type" {
+    let page = concur.Page.open(pocket_calc)
+    for key in ["7", "*", "6", "="] { page.click(key) }
+    assert page.text_of("[role=status]") == "42"
+}

@@ -49,7 +49,7 @@ export const effects = {
     addEventListener("hashchange", () => done(location.hash.slice(1)), { signal, once: true })),
   key: (take, { signal }) => new Promise((done) => {
     addEventListener("keydown", (event) => {
-      if (!event.ctrlKey && !event.metaKey && take.split(" ").includes(event.key)) event.preventDefault();
+      if (!event.ctrlKey && !event.metaKey && take.split(" ").includes(event.key) && !inField(event)) event.preventDefault();
       done(event.key);
     }, { signal, once: true });
   }),
@@ -58,7 +58,7 @@ export const effects = {
     const [watch, known] = arg.split("\n");
     const wanted = new Set(watch.split(" "));
     return settled(signal, ["keydown", "keyup", "blur"], (event) => {
-      if (event?.type === "keydown" && wanted.has(event.key) && !event.ctrlKey && !event.metaKey) event.preventDefault();
+      if (event?.type === "keydown" && wanted.has(event.key) && !event.ctrlKey && !event.metaKey && !inField(event)) event.preventDefault();
       const now = [...held].filter((key) => wanted.has(key)).sort().join(" ");
       return now === known ? undefined : now;
     });
@@ -68,8 +68,11 @@ export const effects = {
     const now = `${innerWidth} ${innerHeight}`;
     return now === known ? undefined : now;
   }),
-  focus: (selector, { root }) => { root.querySelector(selector)?.focus(); },
+  focus: (selector, { root, drawn }) => drawn(() => root.querySelector(selector)?.focus()),
 };
+
+/// Whether a key goes to a field, which needs it itself: to move the cursor, or a slider.
+function inField({ target }) { return target.matches?.("input, textarea, select, [contenteditable]"); }
 
 /// Answers with what `look` returns as soon as that is not undefined. It looks now, and after each
 /// of the events.
@@ -150,6 +153,7 @@ class Mount {
     this.running = new Map();
     this.busy = false;
     this.queue = [];
+    this.afterwards = [];
     this.stop = new AbortController();
     this.listening = new Map();
     root.textContent = "";
@@ -180,6 +184,13 @@ class Mount {
 
   /// Does what the app asked for since the last time, and then brings the page up to date.
   settle() {
+    this.draw();
+    for (const work of this.afterwards.splice(0)) {
+      try { work(); } catch (error) { console.error("concur: an effect failed", error); }
+    }
+  }
+
+  draw() {
     const { app } = this;
     for (;;) {
       const size = app.call(5, this.handle, 0n, 0, 0);
@@ -213,9 +224,13 @@ class Mount {
     this.patch(new Uint32Array(memory, app.at, count).slice(), decoder.decode(new Uint8Array(memory, app.at + count * 4, size - count * 4)));
   }
 
+  /// What an effect is given besides its argument. Work for `drawn` is done once the page is up to
+  /// date.
+  around(signal) { return { signal, root: this.root, drawn: (work) => { this.afterwards.push(work); } }; }
+
   tell(name, arg) {
     try {
-      this.effects[name](arg, { root: this.root });
+      this.effects[name](arg, this.around(this.stop.signal));
     } catch (error) {
       console.error(`concur: ${name} failed`, error);
     }
@@ -229,7 +244,7 @@ class Mount {
     try {
       const effect = this.effects[name];
       if (!effect) throw new Error(`there is no effect called ${name}`);
-      answer = effect(arg, { signal: running.signal, root: this.root });
+      answer = effect(arg, this.around(running.signal));
     } catch (error) {
       this.answer(id, 1, String(error?.message ?? error));
       return true;

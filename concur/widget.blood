@@ -215,7 +215,8 @@ pub fn Ui.go_to(mut ui: Ui, route: str) -> Option<()> { ui.tell("set-route", rou
 /// Finishes with the next key pressed anywhere on the page, named as the browser does: `"a"`,
 /// `"Enter"`, `"ArrowLeft"`.
 ///
-/// `take` lists keys, separated by spaces, that the browser should not act on itself.
+/// `take` lists keys, separated by spaces, that the browser should not act on itself. In a field it
+/// still does.
 pub fn Ui.key_press(mut ui: Ui, take: str) -> Option<str> {
     match ui.call("key", take)? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
 }

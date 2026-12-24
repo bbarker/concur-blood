@@ -295,8 +295,8 @@ fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look
         return c.control(ui, t, node, tag, look, x, right, y, dry)
     }
     let edge: u64 = if look.border { 1 } else { 0 }
-    let indent: u64 = if look.display == .Item && look.marker { 2 } else { 0 }
-    let left = x + edge + look.pad_x + indent
+    let marker: u64 = if look.display == .Item && look.marker { 2 } else { 0 }
+    let left = x + edge + look.pad_x + look.indent + marker
     let inner_right = if right > left + edge + look.pad_x { right - edge - look.pad_x } else { left + 1 }
     let top = y + edge + look.pad_y
     let used = left
@@ -305,8 +305,8 @@ fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look
         if !dry { for i in x..right { c.put(i, y, 0x2500, 1, Paint { bits: look.paint.bits | DIM, ..look.paint }, node) } }
         return (1, y + 1)
     }
-    if indent > 0 && !dry {
-        let _ = c.write(marker_of(ui, t, node), x + edge + look.pad_x, top, look.paint, node, false)
+    if marker > 0 && !dry {
+        let _ = c.write(marker_of(ui, t, node), left - marker, top, look.paint, node, false)
     }
     if look.display == .Table {
         let size = c.table(ui, t, node, look, left, inner_right, top, dry)
@@ -324,7 +324,7 @@ fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look
         end = pen.y
     }
     if end < top + look.height { end = top + look.height }
-    if indent > 0 && end == top { end = top + 1 }
+    if marker > 0 && end == top { end = top + 1 }
     end += edge + look.pad_y
     if !dry {
         if look.border { c.frame(x, right, y, end, look, node) }
@@ -622,6 +622,8 @@ fn Tree.value_of(t: Tree, ui: Ui, node: u64) -> str {
     if !t.nodes[node].typed.is_empty() { return t.nodes[node].typed.clone() }
     let options = options_of(ui, t, node)
     for option in options { if option.2 { return option.0.clone() } }
+    // The app says that none is picked.
+    if t.attr(ui, node, "value") is .Some(_) { return "" }
     if options.is_empty() { "" } else { options[0].0.clone() }
 }
 

@@ -492,7 +492,7 @@ You pass your effects along when you start the app. This is how the demos in thi
 <!-- code: book.js mount -->
 <!-- demo: effects.fingerprint -->
 
-An effect is given a second argument, `{ signal, root }`. `signal` is an `AbortSignal` that tells it that nobody is waiting any more. `root` is the element that the app is in. When you don't need an answer, use `ui.tell`, which carries on at once.
+An effect is given a second argument, `{ signal, root, drawn }`. `signal` is an `AbortSignal` that tells it that nobody is waiting any more. `root` is the element that the app is in. `drawn` takes a function to call once the page shows the next view, because effects start before that. When you don't need an answer, use `ui.tell`, which carries on at once.
 
 `mount` returns an object with an `unmount` method, which stops the app and clears its element. `app` is the number that your `app` function gets, so one file can hold many apps. The page takes the focus for a field with `autofocus`, unless you pass `autofocus: false`.
 
@@ -570,7 +570,7 @@ blood build hello.main -o hello
 ./hello
 ```
 
-`run` ends when the widget finishes, and then returns `true`. If the user leaves with Ctrl+C, it returns `false`. The repository has a program with nineteen of the examples, from the counter to TodoMVC and Snake:
+`run` ends when the widget finishes, and then returns `true`. If the user leaves with Ctrl+C, it returns `false`. The repository has a program with 27 of the examples, from the counter to a spreadsheet and Snake:
 
 ```sh
 blood build terminal_demos.main -o build/demos && build/demos
@@ -609,6 +609,7 @@ Pictures and SVG cannot be shown. Their `alt` or `aria-label` is shown instead, 
 - `ui.log` writes to standard error. If that is the same terminal, the lines appear when the program has ended.
 - `ui.keys_held` is exact only in terminals that report when a key is let go, such as kitty, Ghostty and foot. In others, a key counts as let go when it stops repeating.
 - `ui.window_size` counts characters, not pixels.
+- There are no events for a mouse that only moves, so nothing can be dragged.
 
 ## Coming from another Concur {#coming-from-another-concur}
 

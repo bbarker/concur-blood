@@ -1,0 +1,262 @@
+/// A tree whose items are moved with the mouse, or with the arrow keys on their handles. Upstream
+/// this shows how to use a React component; here the tree itself is a widget.
+namespace examples.sortable_tree
+
+/// The items of a tree from top to bottom. What belongs to an item comes after it and is deeper.
+struct Item { id: u64, title: str, depth: u64 = 0, open: bool = true }
+
+const STEP: u64 = 24
+
+fn start() -> Vec<Item> {
+    let items: Vec<Item> = []
+    let groups: [(str, [str]); 3] = [
+        ("Fruits", ["Apple", "Banana"]),
+        ("Veggies", ["Tomato", "Potato"]),
+        ("Colors", ["Red", "Green", "Blue", "White", "Orange"]),
+    ]
+    for (title, children) in groups {
+        items.push(Item { id: items.len(), title: title.clone() })
+        for child in children { items.push(Item { id: items.len(), title: child.clone(), depth: 1 }) }
+    }
+    items
+}
+
+/// Where the item after `i` and everything that belongs to it is.
+fn after(items: [Item], i: u64) -> u64 {
+    let next = i + 1
+    while next < items.len && items[next].depth > items[i].depth { next += 1 }
+    next
+}
+
+/// The items that are not inside a closed one.
+fn visible(items: [Item]) -> Vec<u64> {
+    let all: Vec<u64> = []
+    let i: u64 = 0
+    while i < items.len {
+        all.push(i)
+        i = if items[i].open { i + 1 } else { after(items, i) }
+    }
+    all
+}
+
+/// Puts item `from` and what belongs to it in front of item `to`, as near to `depth` as the items
+/// around it allow.
+fn moved(items: [Item], from: u64, to: u64, depth: u64) -> Vec<Item> {
+    let end = after(items, from)
+    let all: Vec<Item> = []
+    for i in 0..to { if i < from || i >= end { all.push(items[i].clone()) } }
+    // It can go into the item that is seen above it, unless that one is closed.
+    let most: u64 = 0
+    for i in visible(all) { most = if items_inside(all, i) && !all[i].open { all[i].depth } else { all[i].depth + 1 } }
+    // What comes after it must not fall into it.
+    let rest = if to >= from && to < end { end } else { to }
+    let least = if rest < items.len { items[rest].depth } else { 0u64 }
+    let now = if depth < least { least } else if depth > most { most } else { depth }
+    for i in from..end {
+        let item = items[i].clone()
+        item.depth = item.depth - items[from].depth + now
+        all.push(item)
+    }
+    for i in to..items.len { if i < from || i >= end { all.push(items[i].clone()) } }
+    all
+}
+
+fn items_inside(items: [Item], i: u64) -> bool { after(items, i) > i + 1 }
+
+/// Where item `id` is now.
+fn find(items: [Item], id: u64) -> u64 {
+    for i in 0..items.len { if items[i].id == id { return i } }
+    0
+}
+
+/// What an arrow key on the handle of item `i` does.
+fn step(items: [Item], i: u64, key: str) -> Option<Vec<Item>> {
+    let depth = items[i].depth
+    let seen = visible(items)
+    let end = after(items, i)
+    let above: Option<u64> = .None
+    let below: Option<u64> = .None
+    for j in seen {
+        if j < i { above = .Some(j) }
+        if j >= end && below.is_none() { below = .Some(j) }
+    }
+    match key {
+        "ArrowUp" => above.map { move j => moved(items, i, j, depth) },
+        "ArrowDown" => below.map { move j => moved(items, i, if items[j].open { j + 1 } else { after(items, j) }, depth) },
+        "ArrowLeft" => .Some(moved(items, i, i, if depth > 0 { depth - 1 } else { 0 })),
+        "ArrowRight" => .Some(moved(items, i, i, depth + 1)),
+        _ => .None,
+    }
+}
+
+/// The tree when item `from` is held over item `over`, at `x` pixels from the left.
+fn dragged(items: [Item], from: u64, over: u64, x: f64) -> Vec<Item> {
+    let depth = (if x < 0.0 { 0.0 } else { x }).to_u64() / STEP
+    let end = after(items, from)
+    let to = if over < from { over } else if over < end { from } else if items[over].open { over + 1 } else { after(items, over) }
+    moved(items, from, to, depth)
+}
+
+/// Whether two trees have the same shape.
+fn same(a: [Item], b: [Item]) -> bool {
+    for i in 0..a.len { if a[i].id != b[i].id || a[i].depth != b[i].depth { return false } }
+    true
+}
+
+enum Act { Grab(u64), Toggle(u64), Key(u64, str) }
+
+/// A handle, a title, and a button for what is inside.
+fn row(mut d: concur.Node<Act>, items: [Item], i: u64) {
+    let item = items[i]
+    d.button_with { d =>
+        d.class("handle")
+        d.aria_label("Move ${item.title}")
+        d.on_mouse_down() { .Grab(i) }
+        d.on_only("keydown") { e => if e.key.starts_with("Arrow") { .Some(.Key(item.id, e.key.clone())) } else { .None } }
+        d.text("⠿")
+    }
+    if items_inside(items, i) {
+        d.button_with { d =>
+            d.aria_label(if item.open { "Close ${item.title}" } else { "Open ${item.title}" })
+            d.aria_expanded(if item.open { "true" } else { "false" })
+            d.on_click() { .Toggle(i) }
+            d.text(if item.open { "▾" } else { "▸" })
+        }
+    }
+    d.text(" ${item.title}")
+}
+
+fn show(mut ui: concur.Ui, items: Vec<Item>) -> Option<Act> {
+    ui.div { d =>
+        d.class("sortable")
+        for i in visible(items) {
+            d.keyed(items[i].id) { d => d.div { d =>
+                d.id("item-${items[i].id}")
+                d.style("padding-left: ${items[i].depth * STEP}px")
+                row(mut d, items, i)
+            } }
+        }
+    }
+}
+
+/// Follows the mouse until the button is let go, and finishes with the new tree. Outside of the
+/// tree, everything goes back to where it was.
+fn drag(mut ui: concur.Ui, before: Vec<Item>, id: u64) -> Option<Vec<Item>> {
+    ui.loop_state(before.clone()) { ui, items =>
+        let from = find(items, id)
+        ui.div { d =>
+            d.class("sortable dragging")
+            d.on_mouse_up() { .Done(items.clone()) }
+            d.on("mouseleave") { _ => .Some(.Done(before.clone())) }
+            for i in visible(items) {
+                d.keyed(items[i].id) { d => d.div { d =>
+                    d.id("item-${items[i].id}")
+                    d.style("padding-left: ${items[i].depth * STEP}px${if i == from { "; opacity: 0.6" } else { "" }}")
+                    d.on("mousemove") { e =>
+                        let next = dragged(items, from, i, e.x)
+                        if same(items, next) { .None } else { .Some(.Next(move next)) }
+                    }
+                    d.button_with { d => d.class("handle"); d.text("⠿") }
+                    if items_inside(items, i) { d.button_with { d => d.text(if items[i].open { "▾" } else { "▸" }) } }
+                    d.text(" ${items[i].title}")
+                } }
+            }
+        }
+    }
+}
+
+/// The tree as text: what is inside an item comes after it in parentheses.
+fn written(items: [Item]) -> str {
+    let text = ""
+    let depth: u64 = 0
+    for i in 0..items.len {
+        let now = items[i].depth
+        if i > 0 && now <= depth {
+            for _ in now..depth { text.push(")") }
+            text.push(", ")
+        } else if i > 0 {
+            text.push(" (")
+        }
+        text.push(items[i].title)
+        depth = now
+    }
+    for _ in 0..depth { text.push(")") }
+    text
+}
+
+pub fn sortable_tree(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(start()) { ui, items =>
+        let act = ui.div { d =>
+            d.add { ui => show(mut ui, items) }
+            d.p { d => d.text(written(items)) }
+        }?
+        match act {
+            .Toggle(i) => {
+                let next = items.clone()
+                next[i].open = !next[i].open
+                .Some(next)
+            }
+            .Key(id, key) => {
+                let next = step(items, find(items, id), key) ?? items.clone()
+                // An element that moves loses the focus.
+                ui.tell("focus", "#item-$id .handle")?
+                .Some(next)
+            }
+            .Grab(i) => {
+                let id = items[i].id
+                ui.div { d =>
+                    d.add { ui => drag(mut ui, items, id) }
+                    d.p { d => d.text(written(items)) }
+                }
+            }
+        }
+    }
+}
+
+fn walk(keys: str, title: str) -> str {
+    let items = start()
+    for key in keys.split(" ") {
+        let i: u64 = 0
+        while items[i].title != title { i += 1 }
+        items = step(items, i, "Arrow$key") ?? items.clone()
+    }
+    written(items)
+}
+
+test "items move as far as the others let them" {
+    assert written(start()) == "Fruits (Apple, Banana), Veggies (Tomato, Potato), Colors (Red, Green, Blue, White, Orange)"
+    assert walk("Up", "Banana") == "Fruits (Banana, Apple), Veggies (Tomato, Potato), Colors (Red, Green, Blue, White, Orange)"
+    assert walk("Down", "Banana") == "Fruits (Apple), Veggies (Banana, Tomato, Potato), Colors (Red, Green, Blue, White, Orange)"
+    assert walk("Left", "Banana") == "Fruits (Apple), Banana, Veggies (Tomato, Potato), Colors (Red, Green, Blue, White, Orange)"
+    assert walk("Right Right", "Banana") == "Fruits (Apple (Banana)), Veggies (Tomato, Potato), Colors (Red, Green, Blue, White, Orange)"
+    // An item takes along what is inside it.
+    assert walk("Right", "Veggies") == "Fruits (Apple, Banana, Veggies (Tomato, Potato)), Colors (Red, Green, Blue, White, Orange)"
+    // Apple cannot become a neighbour of Fruits while Banana comes after it.
+    assert walk("Left", "Apple") == written(start())
+    assert walk("Up", "Fruits") == written(start())
+}
+
+test "the tree is sorted with the mouse" {
+    let page = concur.Page.open(sortable_tree)
+    let at = concur.Event.none()
+    let _ = page.send("[aria-label=Move Tomato]", 0, "mousedown", at.clone())
+    at.x = 30.0
+    let _ = page.send("#item-1", 0, "mousemove", at.clone())
+    let _ = page.send("#item-1", 0, "mouseup", at.clone())
+    assert page.text_of("p").starts_with("Fruits (Tomato, Apple, Banana), Veggies (Potato)")
+    // Letting go outside changes nothing.
+    let _ = page.send("[aria-label=Move Colors]", 0, "mousedown", at.clone())
+    let _ = page.send("#item-0", 0, "mousemove", at.clone())
+    let _ = page.send(".sortable", 0, "mouseleave", at.clone())
+    assert page.text_of("p").starts_with("Fruits (Tomato, Apple, Banana), Veggies (Potato), Colors (Red")
+}
+
+test "what is closed stays together" {
+    let page = concur.Page.open(sortable_tree)
+    page.click("[aria-label=Close Veggies]")
+    assert page.count(".handle") == 10
+    page.key("[aria-label=Move Colors]", "ArrowUp")
+    assert page.text_of("p") == "Fruits (Apple, Banana), Colors (Red, Green, Blue, White, Orange), Veggies (Tomato, Potato)"
+    page.key("[aria-label=Move Orange]", "ArrowDown")
+    assert page.text_of("p") == "Fruits (Apple, Banana), Colors (Red, Green, Blue, White), Veggies (Tomato, Potato), Orange"
+}

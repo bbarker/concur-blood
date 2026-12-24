@@ -1,0 +1,402 @@
+/// The last of the 7GUIs: a spreadsheet.
+///
+/// A cell that starts with `=` is a formula, such as `=B1*C1`, `=(A1+2)/3` or `=SUM(B1:B9)`. When a
+/// cell changes, those that depend on it follow.
+namespace examples.cells
+
+const COLUMNS: u64 = 26
+const ROWS: u64 = 100
+
+@derive(Hash)
+struct Row { shown: Vec<str> }
+
+struct Sheet {
+    /// What was typed into each cell, row by row.
+    typed: Vec<str>
+    /// What the cells show.
+    rows: Vec<Row> = []
+    /// The cell with the focus, and what is being typed into it.
+    at: u64 = 0
+    draft: Option<str> = .None
+}
+
+// ---- Formulas ----------------------------------------------------------------------------------
+
+enum Value { Empty, Number(f64), Text(str), Problem(str) }
+
+/// The values that are known already. A cell that is asked for while it is being worked out depends
+/// on itself.
+struct Work { typed: Vec<str>, known: Vec<Option<Value>>, busy: Vec<bool>, depth: u64 = 0 }
+
+struct Formula { text: str, at: u64 = 1 }
+
+/// The next character that is not a space, or 0 at the end.
+fn Formula.peek(mut f: Formula) -> u8 {
+    while f.at < f.text.len() && f.text.byte(f.at) == ' ' { f.at += 1 }
+    if f.at < f.text.len() { f.text.byte(f.at) } else { 0 }
+}
+
+/// Goes past `c` if it comes next.
+fn Formula.take(mut f: Formula, c: u8) -> bool {
+    if f.peek() != c { return false }
+    f.at += 1
+    true
+}
+
+/// Goes past everything `fits` likes, and returns it.
+fn Formula.run(mut f: Formula, fits: u8 -> bool) -> str {
+    let _ = f.peek()
+    let from = f.at
+    while f.at < f.text.len() && fits(f.text.byte(f.at)) { f.at += 1 }
+    f.text[from..f.at].clone()
+}
+
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+fn is_letter(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+/// The place of a cell called `letters` and `digits`, such as B12.
+fn place(letters: str, digits: str) -> Result<u64, str> {
+    let row: Option<u64> = try std.text.parse_u64(digits)
+    if letters.len() != 1 || digits.len() > 2 { return .Err("#NAME") }
+    match row { .Some(row) => .Ok(row * COLUMNS + (letters.byte(0) - 'A').to_u64()), .None => .Err("#NAME") }
+}
+
+fn Work.value(mut w: Work, cell: u64) -> Value {
+    if w.known[cell] is .Some(value) { return value.clone() }
+    if w.busy[cell] { return .Problem("#CYCLE") }
+    if w.depth > 300 { return .Problem("#DEEP") }
+    w.busy[cell] = true
+    let text = w.typed[cell].trim().clone()
+    let value: Value = if text == "" {
+        .Empty
+    } else if text.starts_with("=") {
+        let f = Formula { text: text.upper() }
+        match w.whole(mut f) { .Ok(x) => .Number(x), .Err(problem) => .Problem(problem.clone()) }
+    } else {
+        let number: Option<f64> = try std.num.parse_f64(text)
+        match number { .Some(x) => .Number(x), .None => .Text(text.clone()) }
+    }
+    w.busy[cell] = false
+    w.known[cell] = .Some(value.clone())
+    value
+}
+
+fn Work.whole(mut w: Work, mut f: Formula) -> Result<f64, str> {
+    let x = w.sum(mut f)?
+    if f.peek() != 0 { return .Err("#FORMULA") }
+    .Ok(x)
+}
+
+fn Work.sum(mut w: Work, mut f: Formula) -> Result<f64, str> {
+    let x = w.product(mut f)?
+    loop {
+        if f.take('+') { x += w.product(mut f)? } else if f.take('-') { x -= w.product(mut f)? } else { return .Ok(x) }
+    }
+}
+
+fn Work.product(mut w: Work, mut f: Formula) -> Result<f64, str> {
+    let x = w.factor(mut f)?
+    loop {
+        if f.take('*') {
+            x *= w.factor(mut f)?
+        } else if f.take('/') {
+            let y = w.factor(mut f)?
+            if y == 0.0 { return .Err("#DIV/0") }
+            x /= y
+        } else {
+            return .Ok(x)
+        }
+    }
+}
+
+fn Work.factor(mut w: Work, mut f: Formula) -> Result<f64, str> {
+    w.depth += 1
+    let x = if w.depth > 300 { Result<f64, str>.Err("#DEEP") } else { w.atom(mut f) }
+    w.depth -= 1
+    x
+}
+
+fn Work.atom(mut w: Work, mut f: Formula) -> Result<f64, str> {
+    let c = f.peek()
+    if f.take('-') { return .Ok(0.0 - w.factor(mut f)?) }
+    if f.take('(') {
+        let x = w.sum(mut f)?
+        return if f.take(')') { .Ok(x) } else { .Err("#FORMULA") }
+    }
+    if is_digit(c) || c == '.' {
+        let number: Option<f64> = try std.num.parse_f64(f.run { c => is_digit(c) || c == '.' })
+        return match number { .Some(x) => .Ok(x), .None => .Err("#FORMULA") }
+    }
+    if !is_letter(c) { return .Err("#FORMULA") }
+    let name = f.run(is_letter)
+    if f.take('(') { return w.function(mut f, name) }
+    match w.value(place(name, f.run(is_digit))?) {
+        .Empty => .Ok(0.0),
+        .Number(x) => .Ok(x),
+        .Text(_) => .Err("#VALUE"),
+        .Problem(problem) => .Err(problem.clone()),
+    }
+}
+
+/// A function of numbers and of ranges like B1:C9. Empty cells and text in a range do not count.
+fn Work.function(mut w: Work, mut f: Formula, name: str) -> Result<f64, str> {
+    let xs: Vec<f64> = []
+    while !f.take(')') {
+        let from = f.at
+        let letters = f.run(is_letter)
+        let digits = f.run(is_digit)
+        if f.take(':') {
+            let first = place(letters, digits)?
+            let letters = f.run(is_letter)
+            let last = place(letters, f.run(is_digit))?
+            for row in first / COLUMNS..last / COLUMNS + 1 {
+                for column in first % COLUMNS..last % COLUMNS + 1 {
+                    match w.value(row * COLUMNS + column) {
+                        .Number(x) => xs.push(x),
+                        .Problem(problem) => return .Err(problem.clone()),
+                        _ => {}
+                    }
+                }
+            }
+        } else {
+            f.at = from
+            xs.push(w.sum(mut f)?)
+        }
+        if !f.take(',') && f.peek() != ')' { return .Err("#FORMULA") }
+    }
+    let sum = 0.0
+    for x in xs { sum += x }
+    match name {
+        "SUM" => return .Ok(sum),
+        "COUNT" => return .Ok(xs.len().to_f64()),
+        "AVG" | "MIN" | "MAX" => {}
+        _ => return .Err("#NAME"),
+    }
+    if xs.is_empty() { return .Err("#DIV/0") }
+    if name == "AVG" { return .Ok(sum / xs.len().to_f64()) }
+    let best = xs[0]
+    for x in xs { if (name == "MIN") == (x < best) && x != best { best = x } }
+    .Ok(best)
+}
+
+// ---- The sheet ---------------------------------------------------------------------------------
+
+fn Sheet.work_out(mut s: Sheet) {
+    let known: Vec<Option<Value>> = []
+    let busy: Vec<bool> = []
+    for _ in 0..COLUMNS * ROWS {
+        known.push(.None)
+        busy.push(false)
+    }
+    let work = Work { typed: s.typed.clone(), known, busy }
+    s.rows = []
+    for row in 0..ROWS {
+        let shown: Vec<str> = []
+        for column in 0..COLUMNS {
+            shown.push(match work.value(row * COLUMNS + column) {
+                .Empty => "",
+                .Number(x) => examples.seven_guis.shown(x),
+                .Text(text) => text.clone(),
+                .Problem(problem) => problem.clone(),
+            })
+        }
+        s.rows.push(Row { shown })
+    }
+}
+
+fn start() -> Sheet {
+    let typed: Vec<str> = []
+    for _ in 0..COLUMNS * ROWS { typed.push("") }
+    let table: [[str; 4]; 4] = [["Fruit", "Price", "Number", "Total"], ["Apples", "0.5", "12", "=B1*C1"], ["Pears", "0.8", "5", "=B2*C2"], ["Together", "", "=SUM(C1:C2)", "=SUM(D1:D2)"]]
+    for row in 0..table.len { for column in 0..4u64 { typed[row * COLUMNS + column] = table[row][column].clone() } }
+    let sheet = Sheet { typed, at: COLUMNS + 3 }
+    sheet.work_out()
+    sheet
+}
+
+enum Act { Go(u64), Edit(u64), Draft(str), Key(str), Cancel }
+
+/// Puts what was typed into its cell.
+fn Sheet.commit(mut s: Sheet) {
+    if s.draft is .Some(text) {
+        if s.typed[s.at] != text {
+            s.typed[s.at] = text.clone()
+            s.work_out()
+        }
+    }
+    s.draft = .None
+}
+
+fn Sheet.update(mut s: Sheet, act: Act) {
+    match act {
+        .Go(cell) => {
+            s.commit()
+            s.at = cell
+        }
+        .Edit(cell) => {
+            if s.at != cell || s.draft.is_none() {
+                s.commit()
+                s.at = cell
+                s.draft = .Some(s.typed[cell].clone())
+            }
+        }
+        .Draft(text) => s.draft = .Some(text.clone()),
+        .Cancel => s.draft = .None,
+        .Key(key) => {
+            let editing = s.draft.is_some()
+            s.commit()
+            match key {
+                "ArrowUp" => if s.at >= COLUMNS { s.at -= COLUMNS },
+                "ArrowDown" => if s.at + COLUMNS < COLUMNS * ROWS { s.at += COLUMNS },
+                "ArrowLeft" => if s.at % COLUMNS > 0 { s.at -= 1 },
+                "ArrowRight" => if s.at % COLUMNS + 1 < COLUMNS { s.at += 1 },
+                "Enter" => if editing { if s.at + COLUMNS < COLUMNS * ROWS { s.at += COLUMNS } } else { s.draft = .Some(s.typed[s.at].clone()) },
+                "F2" => s.draft = .Some(s.typed[s.at].clone()),
+                "Delete" | "Backspace" => {
+                    s.draft = .Some("")
+                    s.commit()
+                }
+                _ => s.draft = .Some(key.clone()),
+            }
+        }
+    }
+}
+
+fn column_name(column: u64) -> str {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    letters[column..column + 1].clone()
+}
+
+/// The keys the sheet takes when nothing is being typed: a character starts a new content.
+fn sheet_key(e: concur.Event) -> Option<Act> {
+    if e.ctrl || e.meta || e.alt { return .None }
+    match e.key {
+        "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Enter" | "F2" | "Delete" | "Backspace" => .Some(.Key(e.key.clone())),
+        _ => if e.key.grapheme_count() == 1 && e.key != " " { .Some(.Key(e.key.clone())) } else { .None },
+    }
+}
+
+fn view_row(mut d: concur.Node<Act>, row: Row, number: u64, at: u64, draft: Option<str>) {
+    d.tr { d =>
+        d.th { d => d.text("$number") }
+        for column in 0..COLUMNS {
+            let cell = number * COLUMNS + column
+            d.td { d =>
+                if cell == at { d.tab_index("0") }
+                d.on_double_click() { .Edit(cell) }
+                if draft is .Some(text) && cell == at {
+                    d.input { d =>
+                        d.aria_label("${column_name(column)}$number")
+                        d.value(text)
+                        d.on_input { text => .Draft(text.clone()) }
+                        d.on("keydown") { e => if e.key == "Enter" { .Some(.Key("Enter")) } else if e.key == "Escape" { .Some(.Cancel) } else { .None } }
+                    }
+                } else {
+                    d.on_click() { .Go(cell) }
+                    d.text(row.shown[column])
+                }
+            }
+        }
+    }
+}
+
+fn view(mut ui: concur.Ui, s: Sheet) -> Option<Act> {
+    let number = s.at / COLUMNS
+    ui.div { d =>
+        d.class("cells")
+        d.p { d => d.text("${column_name(s.at % COLUMNS)}$number: ${s.draft ?? s.typed[s.at]}") }
+        d.div { d =>
+            if s.draft.is_none() { d.on_only("keydown", sheet_key) }
+            d.table { d =>
+                d.thead { d =>
+                    d.tr { d =>
+                        d.th { _ => {} }
+                        for column in 0..COLUMNS { d.th { d => d.text(column_name(column)) } }
+                    }
+                }
+                d.tbody { d =>
+                    for r in 0..ROWS {
+                        if r == number && s.draft.is_some() {
+                            d.keyed(r) { d => view_row(mut d, s.rows[r], r, s.at, s.draft) }
+                        } else {
+                            // The other rows are drawn again only when something in them changed.
+                            let at = if r == number { s.at } else { COLUMNS * ROWS }
+                            d.memo2("row of cells", r, s.rows[r], at) { d => view_row(mut d, s.rows[r], r, at, .None) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn cells(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(start()) { ui, sheet =>
+        let act = view(mut ui, sheet)?
+        let next = sheet.clone()
+        next.update(act)
+        // The focus goes where the work is, and the browser scrolls there.
+        if !(act is .Draft(_)) { ui.tell("focus", if next.draft.is_some() { ".cells input" } else { ".cells [tabindex]" })? }
+        .Some(next)
+    }
+}
+
+fn shows(typed: [(str, str)], cell: str) -> str {
+    let sheet = start()
+    for (name, text) in typed { sheet.typed[(place(name[..1], name[1..]).ok() ?? 0)] = text.clone() }
+    sheet.work_out()
+    let i = place(cell[..1], cell[1..]).ok() ?? 0
+    sheet.rows[i / COLUMNS].shown[i % COLUMNS].clone()
+}
+
+test "formulas are worked out" {
+    assert shows([], "D3") == "10"
+    assert shows([("C1", "20")], "D3") == "14"
+    assert shows([("A9", "= -(1 + 2) * 3 / 4 - .75")], "A9") == "-3"
+    assert shows([("A9", "=max(B1:C2, 40, 1+1)")], "A9") == "40"
+    assert shows([("A9", "=min(B1:C2) + avg(1, 2) + count(A0:D0)")], "A9") == "2"
+    assert shows([("A9", "=Z99+1")], "A9") == "1"
+}
+
+test "problems are shown, and passed on" {
+    assert shows([("A9", "=B9"), ("B9", "=C9*2"), ("C9", "=A9")], "B9") == "#CYCLE"
+    assert shows([("A9", "=1/0"), ("B9", "=A9+1")], "B9") == "#DIV/0"
+    assert shows([("A9", "=A0")], "A9") == "#VALUE"
+    assert shows([("A9", "=1+")], "A9") == "#FORMULA"
+    assert shows([("A9", "=1 2")], "A9") == "#FORMULA"
+    assert shows([("A9", "=AB1")], "A9") == "#NAME"
+    assert shows([("A9", "=NOPE(1)")], "A9") == "#NAME"
+    let deep = "="
+    for _ in 0..5000 { deep.push("(") }
+    assert shows([("A9", deep)], "A9") == "#DEEP"
+}
+
+test "a long chain of cells has an end" {
+    let sheet = start()
+    for i in 0..COLUMNS * ROWS - 1 { sheet.typed[i] = "=${column_name((i + 1) % COLUMNS)}${(i + 1) / COLUMNS}+1" }
+    sheet.typed[COLUMNS * ROWS - 1] = "1"
+    sheet.work_out()
+    assert sheet.rows[ROWS - 1].shown[0] == "26"
+}
+
+test "cells are changed with the mouse and with keys" {
+    let page = concur.Page.open(cells)
+    assert page.text_of("p") == "D1: =B1*C1"
+    let _ = page.send("0.5", 0, "dblclick", concur.Event.none())
+    page.input("input", "2")
+    page.key("input", "Enter")
+    assert page.text_of("[tabindex]") == "0.8" && page.text().contains("Together 17 28")
+    page.key("[tabindex]", "ArrowLeft")
+    page.key("[tabindex]", "ArrowDown")
+    assert page.text_of("[tabindex]") == "Together"
+    page.key("[tabindex]", "Delete")
+    assert page.text_of("[tabindex]") == ""
+    page.key("[tabindex]", "S")
+    page.input("input", "Sum")
+    page.click("28")
+    assert page.count("input") == 0 && page.text().contains("Sum 17 28")
+    page.key("[tabindex]", "F2")
+    page.input("input", "gone")
+    page.key("input", "Escape")
+    assert page.text_of("[tabindex]") == "28"
+}

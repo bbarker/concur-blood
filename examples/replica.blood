@@ -1,0 +1,149 @@
+/// The examples of concur-replica, where the widgets run on a server:
+/// https://github.com/concurhaskell/concur-replica. Here they run in the page like the others.
+namespace examples.replica
+
+struct Todo { id: u64, text: str, done: bool = false }
+
+struct Todos { all: Vec<Todo> = [], next: u64 = 0, filter: str = "" }
+
+enum Act { Add(str), Filter(str), Change(Todo) }
+
+/// One item: click the box when it is done, double-click the text to change it.
+fn todo(mut ui: concur.Ui, item: Todo) -> Option<Todo> {
+    let next = item.clone()
+    let toggled = ui.div { d =>
+        if item.done { d.style("opacity: 0.6") }
+        d.on_double_click() { false }
+        d.input { d =>
+            d.kind("checkbox")
+            d.aria_label(item.text)
+            d.checked(item.done)
+            d.on_check { _ => true }
+        }
+        d.text(" ${item.text}")
+    }?
+    if toggled {
+        next.done = !item.done
+    } else {
+        next.text = ui.div { d => d.add { ui => ui.text_field(item.text, "What needs to be done?") } }?
+    }
+    .Some(next)
+}
+
+fn todos(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(Todos {}) { ui, now =>
+        let act = ui.div { d =>
+            d.add { ui => .Some(Act.Add(ui.text_field("", "What needs to be done?")?)) }
+            d.text(" ")
+            d.input { d =>
+                d.placeholder("Filter todos")
+                d.value(now.filter)
+                d.on_input { text => .Filter(text.clone()) }
+            }
+            for item in now.all {
+                if item.text.contains(now.filter) { d.add_keyed(item.id) { ui => .Some(Act.Change(todo(mut ui, item)?)) } }
+            }
+        }?
+        let next = now.clone()
+        match act {
+            .Add(text) => {
+                next.all.insert(0, Todo { id: now.next, text: text.clone() }) ?? ()
+                next.next += 1
+            }
+            .Filter(text) => next.filter = text.clone(),
+            .Change(item) => for i in 0..next.all.len() { if next.all[i].id == item.id { next.all[i] = item.clone() } },
+        }
+        .Some(next)
+    }
+}
+
+/// What is typed is shown four more times. The word “delete” deletes itself.
+fn echo(mut ui: concur.Ui) -> Option<()> {
+    ui.forever("") { ui, text =>
+        let typed = ui.div { d =>
+            d.input { d =>
+                d.aria_label("Type something")
+                d.value(text)
+                d.on_input { text => text.clone() }
+            }
+            for _ in 0..4 { d.text(" $text") }
+        }?
+        .Some(if typed == "delete" { "" } else { typed })
+    }
+}
+
+fn enter_leave(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(false) { ui, inside =>
+        ui.div { d =>
+            d.style("width: 5rem; padding: 0.5rem; color: white; background: ${if inside { "#a05a00" } else { "#333" }}")
+            d.on("mouseenter") { _ => .Some(true) }
+            d.on("mouseleave") { _ => .Some(false) }
+            d.text(if inside { "inside" } else { "outside" })
+        }
+    }
+}
+
+/// Steps one after another, with a choice in the middle.
+fn dispatch(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.p { d => d.text("Hello") }
+        d.button("Go next") { () }
+    }?
+    let choice = ui.div { d =>
+        d.p { d => d.text("Choose") }
+        d.button("a") { "a" }
+        d.button("b") { "b" }
+    }?
+    ui.p { d => d.text("You chose $choice") }
+}
+
+fn part(mut d: concur.Node<()>, title: str, example: (mut concur.Ui) -> Option<()>) {
+    d.section { d =>
+        d.h3 { d => d.text(title) }
+        d.add(example)
+    }
+}
+
+pub fn replica(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        part(mut d, "Todos with a filter", todos)
+        part(mut d, "Echo", echo)
+        part(mut d, "Mouse in and out", enter_leave)
+        part(mut d, "Steps", dispatch)
+    }
+}
+
+test "todos are added, filtered, done and changed" {
+    let page = concur.Page.open(todos)
+    for text in ["milk", "bread"] {
+        page.input("input", text)
+        page.key("input", "Enter")
+    }
+    assert page.text() == "   bread  milk"
+    page.check("[aria-label=milk]", true)
+    assert page.count("[style*=opacity]") == 1
+    page.input_nth("input", 1, "br")
+    assert page.count("[type=checkbox]") == 1
+    let _ = page.send("div div", 0, "dblclick", concur.Event.none())
+    page.input_nth("input", 2, "brown bread")
+    let enter = concur.Event.none()
+    enter.key = "Enter"
+    enter.value = "brown bread"
+    let _ = page.send("input", 2, "keydown", enter)
+    assert page.text().contains("brown bread")
+}
+
+test "the small ones work" {
+    let page = concur.Page.open(echo)
+    page.input("input", "ab")
+    assert page.text() == " ab  ab  ab  ab"
+    page.input("input", "delete")
+    assert page.attr("input", "value") == ""
+    let page = concur.Page.open(enter_leave)
+    let _ = page.send("div", 0, "mouseenter", concur.Event.none())
+    assert page.text() == "inside"
+    let page = concur.Page.open(dispatch)
+    page.click("Go next")
+    page.click("b")
+    assert page.text() == "You chose b"
+}

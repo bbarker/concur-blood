@@ -1,0 +1,56 @@
+/// The first examples of Concur in other places: React Native, Koka and Rust.
+namespace examples.elsewhere
+
+/// From Concur for React Native: https://github.com/ajnsit/concur/tree/master/concur-react-native
+fn press_me(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0u64) { ui, count =>
+        ui.button(if count == 0 { "Press me" } else { "You have clicked $count times" })?
+        .Some(count + 1)
+    }
+}
+
+/// From Cocoa, the Concur for Koka: https://github.com/ajnsit/cocoa
+fn plus_minus(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0i64) { ui, count =>
+        ui.div { d =>
+            d.h1 { d => d.int(count) }
+            d.button("-") { count - 1 }
+            d.button("+") { count + 1 }
+        }
+    }
+}
+
+/// From Concurse, the Concur for Rust: https://github.com/ajnsit/concurse
+fn hundred_counters(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(0u64) { ui, count =>
+        ui.div { d => for _ in 0..100 { d.button("Count: $count") { count + 1 } } }
+    }
+}
+
+fn part(mut d: concur.Node<()>, title: str, example: (mut concur.Ui) -> Option<()>) {
+    d.section { d =>
+        d.h3 { d => d.text(title) }
+        d.add(example)
+    }
+}
+
+pub fn elsewhere(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        part(mut d, "React Native", press_me)
+        part(mut d, "Koka", plus_minus)
+        part(mut d, "Rust: a hundred counters with one count", hundred_counters)
+    }
+}
+
+test "they all count" {
+    let page = concur.Page.open(press_me)
+    page.click("Press me")
+    page.click("You have clicked 1 times")
+    assert page.text() == "You have clicked 2 times"
+    let page = concur.Page.open(plus_minus)
+    page.click("-")
+    assert page.text_of("h1") == "-1"
+    let page = concur.Page.open(hundred_counters)
+    page.click_nth("Count: 0", 57)
+    assert page.count("button") == 100 && page.text().starts_with("Count: 1 Count: 1")
+}
