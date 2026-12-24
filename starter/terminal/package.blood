@@ -1,0 +1,10 @@
+Package {
+    name: "hello_terminal"
+    entry: "hello_terminal.main"
+    deps: [
+        Dep { name: "concur" }
+        Dep { name: "concur.terminal", caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env] }
+    ]
+    caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env]
+    ffi: Ffi { symbols: [] }
+}

@@ -472,7 +472,7 @@ Each click also starts the current second over, because the clock starts afresh 
 
 - **Use the order.** If one signal needs the value of another, write it later. If each needs the other, put both in a `loop_s` and take the values of the last round.
 - **Keep the loop small.** What goes into `loop_s` comes out of it, so its state has to hold everything that must not be lost, and nothing more.
-- **Something in a loop must wait.** A `loop_s` goes round whenever something in it changes. If a widget in it finishes at once, such as `fire_once` around `log`, it goes round for ever and the page hangs. For that there is `s.fire`: it runs a widget, and doesn't count as a change.
+- **Something in a loop must wait.** A `loop_s` goes round whenever something in it changes. If a widget in it finishes at once, such as `fire_once` around `log`, it would go round for ever, and the program stops with `a_loop_must_wait_for_something`. For that there is `s.fire`: it runs a widget, and doesn't count as a change.
 - **Use widgets for steps, and signals for state.** “First this, then that” is easier with `?`. “These four fields and a total” is easier with signals. `dyn_signal`, `one_shot` and `step` lead from one to the other, so you can mix them as you like.
 
 ## JavaScript

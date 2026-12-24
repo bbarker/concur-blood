@@ -104,7 +104,10 @@ pub fn Sig.loop_s<A: std.Clone + std.Storable>(mut s: Sig, move init: A, body: (
     if s.ui.scopes[scope].cell == EMPTY { s.ui.scopes[scope].cell = s.ui.put(move init) }
     let cell = s.ui.scopes[scope].cell
     let value: A = s.ui.borrow(cell)
+    let rounds: u64 = 0
     let now = loop {
+        rounds += 1
+        a_loop_must_wait_for_something(rounds < 100_000)
         let from = s.ui.out.len()
         let fired = s.ui.fired
         let next = body(mut s, value)
@@ -151,7 +154,10 @@ pub fn Sig.state_loop<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
     let cell = s.ui.scopes[scope].cell
     let now: Loop<S, A> = s.ui.borrow(cell)
     let result: Option<A> = .None
+    let rounds: u64 = 0
     loop {
+        rounds += 1
+        a_loop_must_wait_for_something(rounds < 100_000)
         let from = s.ui.out.len()
         let fired = s.ui.fired
         let next: Loop<S, A> = match now {

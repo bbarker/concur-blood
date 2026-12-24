@@ -1,3 +1,3 @@
 Workspace {
-    members: ["concur", "terminal", "examples", "demos", "demos/terminal", "book", "starter", "bench/blood", "bench/profile"]
+    members: ["concur", "terminal", "examples", "demos", "demos/terminal", "book", "starter", "starter/terminal", "bench/blood", "bench/profile"]
 }

@@ -1,0 +1,27 @@
+namespace hello_terminal
+
+fn hello(mut ui: concur.Ui) -> Option<()> {
+    let name = ui.div { d =>
+        d.text("What is your name?")
+        d.add { ui => ui.text_field("", "") }
+    }?
+    ui.div { d =>
+        d.p { d => d.text("Hello, $name!") }
+        d.button("Bye") { () }
+    }
+}
+
+pub fn main()
+    needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
+    fails { std.sys.IoError }
+{
+    let _ = concur.terminal.run(hello, concur.terminal.Options { name: "hello" })?
+}
+
+test "it asks for a name" {
+    let screen = concur.Screen.open(hello, 40, 5)
+    screen.type_text("Ada")
+    assert screen.text() == "What is your name? Ada"
+    screen.press("Enter")
+    assert screen.text() == "Hello, Ada!\n[Bye]"
+}
