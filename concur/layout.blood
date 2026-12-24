@@ -1,0 +1,741 @@
+/// Puts a page into the cells of a terminal.
+///
+/// Text flows into lines, blocks go below each other, and tables and flex boxes put things side by
+/// side. To find out how wide something would like to be, it is laid out once without writing
+/// anything: a *dry* run.
+namespace concur
+
+/// One place on the screen. `glyph` is a character, or a place in [[Canvas]]'s `odd` list from
+/// `ODD` on, or 0 for the right half of a wide character.
+@derive(Copy, Eq)
+struct Cell { glyph: u32, paint: Paint, node: u64 }
+
+const ODD: u32 = 0x0100_0000
+const BLANK: Cell = Cell { glyph: 32, paint: PLAIN, node: 0 }
+
+/// More columns than any terminal has: the room there is in a dry run.
+const ENDLESS: u64 = 1 << 32
+
+struct Canvas {
+    width: u64
+    cells: Vec<Cell>
+    /// Characters made of more than one code point.
+    odd: Vec<str>
+    odd_at: Map<str, u32>
+    rules: Vec<Rule>
+    /// The element that has the focus.
+    focus: u64
+    /// The elements that can have the focus, in order, and the line each starts on.
+    stops: Vec<(Spot, u64)>
+    /// Where the text cursor is.
+    caret: Option<(u64, u64)>
+    /// How wide the lines are in the text area that has the focus.
+    area_wide: u64
+}
+
+/// Where the next word goes.
+struct Pen {
+    left: u64
+    right: u64
+    x: u64
+    y: u64
+    /// How many lines the current one takes: a text area makes it more than one.
+    tall: u64 = 1
+    /// There is something on the current line.
+    begun: bool = false
+    /// The last thing on the line was a button or a field.
+    after_atom: bool = false
+    /// A space comes before the next word on this line, and how it looks.
+    space: Option<(Paint, u64)> = .None
+    /// Lines to leave free before the next block.
+    below: u64 = 0
+    /// Something was put above.
+    any: bool = false
+    /// The rightmost column used.
+    widest: u64
+    align: Align
+    dry: bool
+}
+
+fn Canvas.new() -> Canvas {
+    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], caret: .None, area_wide: 1 }
+}
+
+fn Pen.new(x: u64, right: u64, y: u64, align: Align, dry: bool) -> Pen {
+    Pen { left: x, right, x, y, widest: x, align, dry }
+}
+
+fn Canvas.lines(c: Canvas) -> u64 { if c.width == 0 { 0 } else { c.cells.len() / c.width } }
+
+/// Lays out the whole page.
+fn Canvas.lay(mut c: Canvas, ui: Ui, t: Tree, width: u64, focus: u64) {
+    c.width = width
+    c.focus = focus
+    c.cells.clear()
+    c.stops.clear()
+    c.caret = .None
+    let pen = Pen.new(0, width, 0, .Left, false)
+    c.flow(ui, t, t.nodes[0].first, START, mut pen)
+    pen.end_line(mut c)
+}
+
+fn Canvas.put(mut c: Canvas, x: u64, y: u64, glyph: u32, wide: u64, paint: Paint, node: u64) {
+    if x + wide > c.width { return }
+    let end = (y + 1) * c.width
+    while c.cells.len() < end { c.cells.push(BLANK) }
+    let at = y * c.width + x
+    c.cells[at] = Cell { glyph, paint, node }
+    if wide > 1 { c.cells[at + 1] = Cell { glyph: 0, paint, node } }
+}
+
+/// The number for one character, which can be more than one code point.
+fn Canvas.glyph(mut c: Canvas, one: str) -> u32 {
+    if std.text.scalar_len(one.byte(0)) == one.len() { return one.scalar_at(0) }
+    let known = c.odd_at.get(one) ?? 0
+    if known != 0 { return known }
+    let new = ODD + c.odd.len().to_u32()
+    c.odd.push(one.clone())
+    c.odd_at.insert(one.clone(), new)
+    new
+}
+
+/// Writes `text` from the pen on, without breaking the line. Returns the column after it.
+fn Canvas.write(mut c: Canvas, text: str, move x: u64, y: u64, paint: Paint, node: u64, dry: bool) -> u64 {
+    if dry { return x + text.str_width() }
+    let at: u64 = 0
+    while at < text.len() {
+        let one = text.cluster_in(at, text.len())
+        if one.width > 0 {
+            let glyph = if one.end == at + 1 { text.byte(at).to_u32() } else { c.glyph(text[at..one.end].clone()) }
+            c.put(x, y, glyph, one.width, paint, node)
+        }
+        x += one.width
+        at = one.end
+    }
+    x
+}
+
+// ---- Lines -----------------------------------------------------------------------------------
+
+/// Goes to the next line.
+fn Pen.next_line(mut pen: Pen, mut c: Canvas) {
+    if pen.x > pen.widest { pen.widest = pen.x }
+    if pen.align != .Left && !pen.dry && pen.x < pen.right {
+        let room = pen.right - pen.x
+        c.shift(pen.left, pen.right, pen.y, pen.y + pen.tall, if pen.align == .Center { room / 2 } else { room })
+    }
+    pen.y += pen.tall
+    pen.tall = 1
+    pen.x = pen.left
+    pen.begun = false
+    pen.after_atom = false
+    pen.space = .None
+}
+
+/// Ends the current line, if it was begun.
+fn Pen.end_line(mut pen: Pen, mut c: Canvas) { if pen.begun { pen.next_line(mut c) } }
+
+/// Moves what is on some lines, between two columns, to the right.
+fn Canvas.shift(mut c: Canvas, left: u64, right: u64, from: u64, to: u64, by: u64) {
+    if by == 0 { return }
+    for y in from..to {
+        if (y + 1) * c.width > c.cells.len() { break }
+        let x = right
+        while x > left {
+            x -= 1
+            c.cells[y * c.width + x] = if x >= left + by { c.cells[y * c.width + x - by] } else { BLANK }
+        }
+    }
+    if c.caret is .Some(at) { if at.1 >= from && at.1 < to && at.0 >= left && at.0 < right { c.caret = .Some((at.0 + by, at.1)) } }
+}
+
+/// Makes room for something `wide`: writes the space before it, or goes to the next line.
+fn Pen.make_room(mut pen: Pen, mut c: Canvas, wide: u64) {
+    let gap: u64 = if pen.space is .None { 0 } else { 1 }
+    if pen.begun && pen.x + gap + wide > pen.right {
+        pen.next_line(mut c)
+    } else if pen.space is .Some(s) {
+        if pen.begun { pen.x = c.write(" ", pen.x, pen.y, s.0, s.1, pen.dry) }
+    }
+    pen.space = .None
+}
+
+/// Puts a text into the current line and the ones after it.
+fn Canvas.words(mut c: Canvas, text: str, look: Look, node: u64, mut pen: Pen) {
+    let at: u64 = 0
+    while at < text.len() {
+        let b = text.byte(at)
+        if look.pre && b == '\n' {
+            pen.any = true
+            pen.next_line(mut c)
+            at += 1
+        } else if look.pre && b == '\t' {
+            pen.begun = true
+            pen.x = c.write("        "[..8 - (pen.x - pen.left) % 8], pen.x, pen.y, look.paint, node, pen.dry)
+            at += 1
+        } else if !look.pre && is_space(b) {
+            if pen.begun && pen.space is .None { pen.space = .Some((look.paint, node)) }
+            at += 1
+        } else {
+            let end = at
+            while end < text.len() && !(if look.pre { text.byte(end) == '\n' || text.byte(end) == '\t' } else { is_space(text.byte(end)) }) { end += 1 }
+            let word: str = text[at..end]
+            let wide = word.str_width()
+            if pen.after_atom && pen.space is .None && !look.pre { pen.space = .Some((look.paint, node)) }
+            if !look.pre { pen.make_room(mut c, wide) }
+            pen.begun = true
+            pen.any = true
+            pen.after_atom = false
+            if look.pre || pen.x + wide <= pen.right {
+                pen.x = c.write(word, pen.x, pen.y, look.paint, node, pen.dry)
+            } else {
+                // Longer than a line.
+                let i: u64 = 0
+                while i < word.len() {
+                    let one = word.cluster_in(i, word.len())
+                    if pen.x + one.width > pen.right && pen.x > pen.left {
+                        pen.next_line(mut c)
+                        pen.begun = true
+                    }
+                    pen.x = c.write(word[i..one.end], pen.x, pen.y, look.paint, node, pen.dry)
+                    i = one.end
+                }
+            }
+            at = end
+        }
+    }
+}
+
+fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' }
+
+// ---- Elements --------------------------------------------------------------------------------
+
+fn Canvas.look_of(c: Canvas, ui: Ui, t: Tree, node: u64, up: Look) -> Look {
+    let look = up.of_tag(ui.name_of(t.nodes[node].tag))
+    if t.nodes[node].attrs.is_empty() && t.nodes[node].props.is_empty() && c.rules.is_empty() { return look }
+    for rule in c.rules { if t.fits_all(ui, node, rule.parts) { look.apply(rule.css) } }
+    if t.attr(ui, node, "style") is .Some(css) { look.apply(css) }
+    if t.attr(ui, node, "hidden") is .Some(_) { look.display = .Hidden }
+    if t.attr(ui, node, "disabled") is .Some(_) { look.paint.bits |= DIM }
+    look
+}
+
+/// Lays out `first` and the nodes after it.
+fn Canvas.flow(mut c: Canvas, ui: Ui, t: Tree, first: u64, look: Look, mut pen: Pen) {
+    let node = first
+    while node != NOWHERE {
+        if t.is_element(node) {
+            c.element(ui, t, node, look, mut pen)
+        } else {
+            c.words(t.nodes[node].text, look, t.nodes[node].up, mut pen)
+        }
+        node = t.nodes[node].next
+    }
+}
+
+fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: Pen) {
+    let look = c.look_of(ui, t, node, up)
+    if look.display == .Hidden { return }
+    let tag = t.tag(ui, node)
+    if !pen.dry && can_focus(ui, t, node, tag) {
+        c.stops.push((t.spot(node), pen.y))
+        if c.focus == node && look.display != .Atom { look.paint.bits ^= REVERSE }
+    }
+    if tag == "br" {
+        pen.any = true
+        pen.next_line(mut c)
+    } else if stand_in(ui, t, node, tag) is .Some(label) {
+        // A picture: say what is on it.
+        if !label.is_empty() { c.words("[$label]", look, node, mut pen) }
+    } else if look.display == .Inline {
+        c.flow(ui, t, t.nodes[node].first, look, mut pen)
+    } else if look.display == .Atom {
+        let sample = c.box_of(ui, t, node, tag, look, 0, ENDLESS, 0, true)
+        // Buttons and fields have a space around them, whatever is next to them.
+        if pen.begun && pen.space is .None { pen.space = .Some((up.paint, t.nodes[node].up)) }
+        let wide = c.width_in(look, sample.0, pen.right - pen.left)
+        pen.make_room(mut c, wide)
+        let (_, end) = if pen.dry { (wide, pen.y + sample.1) } else { c.box_of(ui, t, node, tag, look, pen.x, pen.x + wide, pen.y, false) }
+        if end - pen.y > pen.tall { pen.tall = end - pen.y }
+        pen.x += wide
+        pen.begun = true
+        pen.any = true
+        pen.after_atom = true
+    } else {
+        pen.end_line(mut c)
+        if pen.any { pen.y += if look.above > pen.below { look.above } else { pen.below } }
+        let room = pen.right - pen.left
+        let wide = if look.width == .Auto && !pen.dry { room } else {
+            let wanted = if look.width == .Auto || look.width == .Fit || pen.dry { c.box_of(ui, t, node, tag, look, 0, ENDLESS, 0, true).0 } else { room }
+            c.width_in(look, wanted, room)
+        }
+        let (_, end) = c.box_of(ui, t, node, tag, look, pen.left, pen.left + wide, pen.y, pen.dry)
+        if pen.left + wide > pen.widest { pen.widest = pen.left + wide }
+        pen.y = end
+        pen.below = look.below
+        if wide > 0 { pen.any = true }
+    }
+}
+
+/// The width something gets that would like to have `wanted`.
+fn Canvas.width_in(c: Canvas, look: Look, wanted: u64, room: u64) -> u64 {
+    let wide = match look.width {
+        .Cells(n) => n,
+        // In a dry run nobody knows how much room there is.
+        .Percent(p) => if room >= ENDLESS / 2 { wanted } else { room * p / 100 },
+        _ => wanted,
+    }
+    if wide > room { room } else { wide }
+}
+
+/// Lays out an element of its own between the columns `x` and `right`, from line `y` on. Returns
+/// how many columns it used, and the line after it.
+fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
+    if tag == "input" || tag == "button" || tag == "select" || tag == "textarea" || tag == "progress" || tag == "meter" {
+        return c.control(ui, t, node, tag, look, x, right, y, dry)
+    }
+    let edge: u64 = if look.border { 1 } else { 0 }
+    let indent: u64 = if look.display == .Item && look.marker { 2 } else { 0 }
+    let left = x + edge + look.pad_x + indent
+    let inner_right = if right > left + edge + look.pad_x { right - edge - look.pad_x } else { left + 1 }
+    let top = y + edge + look.pad_y
+    let used = left
+    let end = top
+    if tag == "hr" {
+        if !dry { for i in x..right { c.put(i, y, 0x2500, 1, Paint { bits: look.paint.bits | DIM, ..look.paint }, node) } }
+        return (1, y + 1)
+    }
+    if indent > 0 && !dry {
+        let _ = c.write(marker_of(ui, t, node), x + edge + look.pad_x, top, look.paint, node, false)
+    }
+    if look.display == .Table {
+        let size = c.table(ui, t, node, look, left, inner_right, top, dry)
+        used = size.0
+        end = size.1
+    } else if look.display == .Flex || look.display == .Row {
+        let size = c.side_by_side(ui, t, node, look, left, inner_right, top, dry)
+        used = size.0
+        end = size.1
+    } else {
+        let pen = Pen.new(left, inner_right, top, look.align, dry)
+        c.flow(ui, t, t.nodes[node].first, look, mut pen)
+        pen.end_line(mut c)
+        used = pen.widest
+        end = pen.y
+    }
+    if end < top + look.height { end = top + look.height }
+    if indent > 0 && end == top { end = top + 1 }
+    end += edge + look.pad_y
+    if !dry {
+        if look.border { c.frame(x, right, y, end, look, node) }
+        c.fill(x, right, y, end, look.paint, node)
+    }
+    (used - x + edge + look.pad_x, end)
+}
+
+/// What stands before an item of a list.
+fn marker_of(ui: Ui, t: Tree, node: u64) -> str {
+    let list = t.nodes[node].up
+    if list == 0 || ui.name_of(t.nodes[list].tag) != "ol" { return "•" }
+    let n: u64 = 1
+    let before = t.nodes[node].prev
+    while before != NOWHERE {
+        if t.is_element(before) { n += 1 }
+        before = t.nodes[before].prev
+    }
+    "$n."
+}
+
+/// Everything in the box that is still empty belongs to the element.
+fn Canvas.fill(mut c: Canvas, x: u64, right: u64, y: u64, end: u64, paint: Paint, node: u64) {
+    while c.cells.len() < end * c.width { c.cells.push(BLANK) }
+    let stop = if right < c.width { right } else { c.width }
+    for row in y..end {
+        for at in row * c.width + x..row * c.width + stop {
+            if c.cells[at].node == 0 {
+                c.cells[at].node = node
+                c.cells[at].paint.bg = paint.bg
+            }
+        }
+    }
+}
+
+fn Canvas.frame(mut c: Canvas, x: u64, right: u64, y: u64, end: u64, look: Look, node: u64) {
+    if right < x + 2 || end < y + 2 { return }
+    let paint = Paint { fg: if look.border_color != 0 { look.border_color } else { look.paint.fg }, bits: 0, ..look.paint }
+    for i in x + 1..right - 1 {
+        c.put(i, y, 0x2500, 1, paint, node)
+        c.put(i, end - 1, 0x2500, 1, paint, node)
+    }
+    for i in y + 1..end - 1 {
+        c.put(x, i, 0x2502, 1, paint, node)
+        c.put(right - 1, i, 0x2502, 1, paint, node)
+    }
+    c.put(x, y, 0x250C, 1, paint, node)
+    c.put(right - 1, y, 0x2510, 1, paint, node)
+    c.put(x, end - 1, 0x2514, 1, paint, node)
+    c.put(right - 1, end - 1, 0x2518, 1, paint, node)
+}
+
+/// Makes widths fit into `room` by taking from the widest ones.
+fn fit_into(mut widths: Vec<u64>, room: u64) {
+    let sum: u64 = 0
+    for w in widths { sum += w }
+    while sum > room {
+        let widest: u64 = 0
+        for i in 0..widths.len() { if widths[i] > widths[widest] { widest = i } }
+        if widths[widest] <= 1 { return }
+        widths[widest] -= 1
+        sum -= 1
+    }
+}
+
+/// Lays out the children of an element next to each other.
+fn Canvas.side_by_side(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
+    let kids: Vec<u64> = []
+    let widths: Vec<u64> = []
+    let growing: u64 = 0
+    let kid = t.nodes[node].first
+    while kid != NOWHERE {
+        if t.is_element(kid) {
+            let its = c.look_of(ui, t, kid, look)
+            if its.display != .Hidden {
+                kids.push(kid)
+                let wanted = c.box_of(ui, t, kid, t.tag(ui, kid), its, 0, ENDLESS, 0, true).0
+                widths.push(c.width_in(its, wanted, right - x))
+                if its.grow { growing += 1 }
+            }
+        }
+        kid = t.nodes[kid].next
+    }
+    let gaps = if kids.is_empty() { 0u64 } else { look.gap * (kids.len() - 1) }
+    let room = if right - x > gaps { right - x - gaps } else { 1 }
+    fit_into(mut widths, room)
+    let sum: u64 = 0
+    for w in widths { sum += w }
+    let at = x
+    let end = y
+    for i in 0..kids.len() {
+        let its = c.look_of(ui, t, kids[i], look)
+        if its.grow && !dry {
+            let more = (room - sum) / growing
+            widths[i] += more
+            sum += more
+            growing -= 1
+        }
+        let bottom = c.piece(ui, t, kids[i], its, at, at + widths[i], y, dry)
+        if bottom > end { end = bottom }
+        at += widths[i] + look.gap
+    }
+    (if kids.is_empty() { x } else { at - look.gap }, end)
+}
+
+/// One of several things next to each other.
+fn Canvas.piece(mut c: Canvas, ui: Ui, t: Tree, node: u64, move look: Look, x: u64, right: u64, y: u64, dry: bool) -> u64 {
+    let tag = t.tag(ui, node)
+    if !dry && can_focus(ui, t, node, tag) {
+        c.stops.push((t.spot(node), y))
+        if c.focus == node && look.display != .Atom { look.paint.bits ^= REVERSE }
+    }
+    if stand_in(ui, t, node, tag) is .Some(label) {
+        let pen = Pen.new(x, right, y, .Left, dry)
+        c.words(label, look, node, mut pen)
+        pen.end_line(mut c)
+        return pen.y
+    }
+    c.box_of(ui, t, node, tag, look, x, right, y, dry).1
+}
+
+/// A row of a table, or something above the rows, such as a caption.
+struct Line { node: u64, look: Look, cells: Vec<(u64, u64)> }
+
+fn Canvas.lines_of(c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, mut lines: Vec<Line>) {
+    let kid = t.nodes[node].first
+    while kid != NOWHERE {
+        if t.is_element(kid) {
+            let its = c.look_of(ui, t, kid, look)
+            match ui.name_of(t.nodes[kid].tag) {
+                "tbody" | "thead" | "tfoot" => if its.display != .Hidden { c.lines_of(ui, t, kid, its, mut lines) },
+                _ => if its.display != .Hidden {
+                    let cells: Vec<(u64, u64)> = []
+                    if its.display == .Row {
+                        let cell = t.nodes[kid].first
+                        while cell != NOWHERE {
+                            if t.is_element(cell) {
+                                let span = std.num.parse_u64(t.attr(ui, cell, "colspan") ?? "1") ?? 1
+                                cells.push((cell, if span == 0 || span > 1000 { 1 } else { span }))
+                            }
+                            cell = t.nodes[cell].next
+                        }
+                    }
+                    lines.push(Line { node: kid, look: its, cells })
+                },
+            }
+        }
+        kid = t.nodes[kid].next
+    }
+}
+
+fn Canvas.table(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
+    let lines: Vec<Line> = []
+    c.lines_of(ui, t, node, look, mut lines)
+    let gap: u64 = if look.gap > 0 { look.gap } else { 1 }
+    let widths: Vec<u64> = []
+    for line in lines {
+        let col: u64 = 0
+        for cell in line.cells {
+            while widths.len() < col + cell.1 { widths.push(0) }
+            let its = c.look_of(ui, t, cell.0, line.look)
+            let wide = c.box_of(ui, t, cell.0, t.tag(ui, cell.0), its, 0, ENDLESS, 0, true).0
+            if its.width is .Cells(n) { wide = n }
+            // Only the last of the columns that a wide cell goes over grows with it.
+            let have = gap * (cell.1 - 1)
+            for i in col..col + cell.1 - 1 { have += widths[i] }
+            let last = col + cell.1 - 1
+            if wide > have && wide - have > widths[last] { widths[last] = wide - have }
+            col += cell.1
+        }
+    }
+    let gaps = if widths.is_empty() { 0u64 } else { gap * (widths.len() - 1) }
+    fit_into(mut widths, if right - x > gaps { right - x - gaps } else { 1 })
+    let used = x + gaps
+    for w in widths { used += w }
+    let top = y
+    for line in lines {
+        if line.look.display != .Row {
+            let pen = Pen.new(x, right, top, look.align, dry)
+            c.element(ui, t, line.node, look, mut pen)
+            pen.end_line(mut c)
+            top = pen.y
+            if pen.widest > used { used = pen.widest }
+            continue
+        }
+        let at = x
+        let col: u64 = 0
+        let end = top
+        for cell in line.cells {
+            let wide = gap * (cell.1 - 1)
+            for i in col..col + cell.1 { wide += widths[i] }
+            let its = c.look_of(ui, t, cell.0, line.look)
+            let bottom = c.piece(ui, t, cell.0, its, at, at + wide, top, dry)
+            if bottom > end { end = bottom }
+            at += wide + gap
+            col += cell.1
+        }
+        if !dry { c.fill(x, used, top, end, line.look.paint, line.node) }
+        top = end
+    }
+    (used, top)
+}
+
+// ---- Fields and buttons ----------------------------------------------------------------------
+
+@derive(Copy, Eq)
+enum Control { None, Button, Link, Text, Area, Box, Radio, Select }
+
+fn control_of(ui: Ui, t: Tree, node: u64, tag: str) -> Control {
+    match tag {
+        "button" | "summary" => .Button,
+        "a" => if t.attr(ui, node, "href") is .None { .None } else { .Link },
+        "textarea" => .Area,
+        "select" => .Select,
+        "input" => match t.attr(ui, node, "type") ?? "text" {
+            "checkbox" => .Box,
+            "radio" => .Radio,
+            "button" | "submit" | "reset" => .Button,
+            "hidden" => .None,
+            _ => .Text,
+        },
+        _ => .None,
+    }
+}
+
+fn can_focus(ui: Ui, t: Tree, node: u64, tag: str) -> bool {
+    if t.attr(ui, node, "disabled") is .Some(_) { return false }
+    if t.attr(ui, node, "tabindex") is .Some(index) { return !index.starts_with("-") }
+    control_of(ui, t, node, tag) != .None
+}
+
+/// What is shown for something that a terminal cannot show, if this is one: what it is called.
+fn stand_in(ui: Ui, t: Tree, node: u64, tag: str) -> Option<str> {
+    if !(tag.starts_with("svg:") || tag == "img" || tag == "canvas" || tag == "video" || tag == "audio" || tag == "iframe"
+        || tag == "object" || tag == "embed" || tag == "picture") { return .None }
+    .Some(t.attr(ui, node, "alt") ?? t.attr(ui, node, "aria-label") ?? "")
+}
+
+fn Canvas.control(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
+    let paint = look.paint
+    let kind = control_of(ui, t, node, tag)
+    let focused = c.focus == node
+    // A border is how a page marks the button that is chosen.
+    if look.border { paint.bits |= BOLD | UNDERLINE }
+    if focused && kind != .Text && kind != .Area { paint.bits ^= REVERSE }
+    match kind {
+        .Box => (c.write(if t.nodes[node].ticked { "[x]" } else { "[ ]" }, x, y, paint, node, dry) - x, y + 1),
+        .Radio => (c.write(if t.nodes[node].ticked { "(•)" } else { "( )" }, x, y, paint, node, dry) - x, y + 1),
+        .Select => {
+            let shown = ""
+            for option in options_of(ui, t, node) { if option.0 == t.value_of(ui, node) { shown = option.1.clone() } }
+            (c.write("[$shown ▾]", x, y, paint, node, dry) - x, y + 1)
+        }
+        .Text => {
+            let wide = if look.width is .Cells(n) { n } else { std.num.parse_u64(t.attr(ui, node, "size") ?? "") ?? 20 }
+            if !dry { c.field(ui, t, node, paint, x, right, y, focused) }
+            (wide, y + 1)
+        }
+        .Area => {
+            let wide = std.num.parse_u64(t.attr(ui, node, "cols") ?? "") ?? 40
+            let tall = if look.height > 0 { look.height } else { std.num.parse_u64(t.attr(ui, node, "rows") ?? "") ?? 3 }
+            if !dry { c.area(ui, t, node, paint, x, right, y, tall, focused) }
+            (wide, y + tall)
+        }
+        .Button => {
+            if tag == "input" { return (c.write("[${t.attr(ui, node, "value") ?? "Submit"}]", x, y, paint, node, dry) - x, y + 1) }
+            let pen = Pen.new(x + 1, if right > x + 2 { right - 1 } else { x + 2 }, y, look.align, dry)
+            let _ = c.write("[", x, y, paint, node, dry)
+            c.flow(ui, t, t.nodes[node].first, Look { paint, ..look }, mut pen)
+            // A button without text says what it is for.
+            if !pen.any { c.words(t.attr(ui, node, "aria-label") ?? t.attr(ui, node, "title") ?? "", look, node, mut pen) }
+            pen.end_line(mut c)
+            let end = if pen.y > y { pen.y } else { y + 1 }
+            if !dry {
+                let close = if end == y + 1 { pen.widest } else { right - 1 }
+                let _ = c.write("]", close, end - 1, paint, node, false)
+                c.fill(x, close + 1, y, end, paint, node)
+            }
+            (pen.widest + 1 - x, end)
+        }
+        _ => {
+            if tag != "progress" && tag != "meter" { return (0, y) }
+            let part = 10.0 * number(t.attr(ui, node, "value") ?? "0") / number(t.attr(ui, node, "max") ?? "1")
+            for i in 0u64..20 { if !dry { c.put(x + i, y, if i.to_f64() < part * 2.0 { 0x2588 } else { 0x2591 }, 1, paint, node) } }
+            (20, y + 1)
+        }
+    }
+}
+
+fn number(text: str) -> f64 { length_of(text).0.to_f64() / 10.0 }
+
+/// What a field contains, or which option is picked.
+fn Tree.value_of(t: Tree, ui: Ui, node: u64) -> str {
+    if t.tag(ui, node) != "select" { return t.nodes[node].typed.clone() }
+    if !t.nodes[node].typed.is_empty() { return t.nodes[node].typed.clone() }
+    let options = options_of(ui, t, node)
+    for option in options { if option.2 { return option.0.clone() } }
+    if options.is_empty() { "" } else { options[0].0.clone() }
+}
+
+/// The options in a `select`: the value of each, its text, and whether it is marked as picked.
+fn options_of(ui: Ui, t: Tree, node: u64) -> Vec<(str, str, bool)> {
+    let options: Vec<(str, str, bool)> = []
+    let at = t.after(node, node)
+    while at != NOWHERE {
+        if t.is_element(at) && ui.name_of(t.nodes[at].tag) == "option" {
+            let text = t.text_in(at)
+            let marked = t.attr(ui, at, "selected")
+            options.push((t.attr(ui, at, "value") ?? text, text.clone(), marked is .Some(m) && m != ""))
+        }
+        at = t.after(at, node)
+    }
+    options
+}
+
+/// One line that the user can change. It shows the part around the cursor when it is too short.
+fn Canvas.field(mut c: Canvas, ui: Ui, t: Tree, node: u64, move paint: Paint, x: u64, right: u64, y: u64, focused: bool) {
+    let secret = t.attr(ui, node, "type") is .Some(kind) && kind == "password"
+    let text = t.nodes[node].typed.clone()
+    let caret = t.nodes[node].caret
+    if secret {
+        caret = text[..caret].grapheme_count() * 3
+        text = "•".repeat(text.grapheme_count())
+    }
+    paint.bits |= UNDERLINE
+    let wide = right - x
+    let from = field_from(text, caret, wide)
+    let col = x
+    if text.is_empty() {
+        let hint = t.attr(ui, node, "placeholder") ?? ""
+        col = c.write(hint[..fitting(hint, 0, wide)], x, y, Paint { bits: paint.bits | DIM, ..paint }, node, false)
+    } else {
+        col = c.write(text[from..fitting(text, from, wide)], x, y, paint, node, false)
+    }
+    while col < right {
+        c.put(col, y, 32, 1, paint, node)
+        col += 1
+    }
+    if focused { c.caret = .Some((x + text.str_width_range(from, caret), y)) }
+}
+
+/// Where the part of a text starts that a field shows, so that the cursor is in it.
+fn field_from(text: str, caret: u64, wide: u64) -> u64 {
+    let from: u64 = 0
+    while from < caret && text.str_width_range(from, caret) >= wide { from = text.next_grapheme(from) }
+    from
+}
+
+/// How much of `text` from `from` on fits into `wide` cells: where that ends.
+fn fitting(text: str, from: u64, wide: u64) -> u64 {
+    let at = from
+    let used: u64 = 0
+    while at < text.len() {
+        let one = text.cluster_in(at, text.len())
+        if used + one.width > wide { break }
+        used += one.width
+        at = one.end
+    }
+    at
+}
+
+/// The lines of a text area that is `wide` cells wide: where each starts and ends.
+fn area_lines(text: str, wide: u64) -> Vec<(u64, u64)> {
+    let lines: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    loop {
+        let stop = text.find_byte_in(from, text.len(), '\n')
+        let end = from + fitting(text[from..stop], 0, wide)
+        if end == from && stop > from { end = text.next_grapheme(from) }
+        lines.push((from, end))
+        if end < stop {
+            from = end
+        } else if stop < text.len() {
+            from = stop + 1
+        } else {
+            return lines
+        }
+    }
+}
+
+/// Which of a text area's lines the cursor is on.
+fn line_at(lines: Vec<(u64, u64)>, caret: u64) -> u64 {
+    let line: u64 = 0
+    for i in 0..lines.len() { if lines[i].0 <= caret { line = i } }
+    line
+}
+
+fn Canvas.area(mut c: Canvas, ui: Ui, t: Tree, node: u64, move paint: Paint, x: u64, right: u64, y: u64, tall: u64, focused: bool) {
+    let text = t.nodes[node].typed.clone()
+    let caret = t.nodes[node].caret
+    // The last column is left for the cursor.
+    let wide = if right > x + 1 { right - x - 1 } else { 1 }
+    if focused { c.area_wide = wide }
+    let lines = area_lines(text, wide)
+    let at = line_at(lines, caret)
+    let top = if at >= tall { at + 1 - tall } else { 0 }
+    paint.bits |= UNDERLINE
+    for row in 0..tall {
+        let col = x
+        if top + row < lines.len() {
+            let line = lines[top + row]
+            col = c.write(text[line.0..line.1], x, y + row, paint, node, false)
+        }
+        if text.is_empty() && row == 0 {
+            let hint = t.attr(ui, node, "placeholder") ?? ""
+            col = c.write(hint[..fitting(hint, 0, right - x)], x, y, Paint { bits: paint.bits | DIM, ..paint }, node, false)
+        }
+        while col < right {
+            c.put(col, y + row, 32, 1, paint, node)
+            col += 1
+        }
+    }
+    if focused { c.caret = .Some((x + text.str_width_range(lines[at].0, caret), y + at - top)) }
+}

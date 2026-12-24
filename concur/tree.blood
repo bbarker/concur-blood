@@ -1,0 +1,432 @@
+/// The page as a tree of nodes, for when there is no browser to keep one.
+///
+/// It follows a [[Patch]]'s instructions just as `web/concur.js` does. Tests look at it through
+/// [[Page]], and a terminal shows it through [[Screen]].
+namespace concur
+
+/// A node. Links are places in the tree's list, or `NOWHERE`.
+struct TreeNode {
+    /// The tag's number, or `NOWHERE` for text.
+    tag: u64 = NOWHERE
+    text: str = ""
+    attrs: Vec<(u64, str)> = []
+    props: Vec<(u64, str)> = []
+    up: u64 = NOWHERE
+    prev: u64 = NOWHERE
+    next: u64 = NOWHERE
+    first: u64 = NOWHERE
+    last: u64 = NOWHERE
+    /// A number no other node has had, or 0 when the node is off the page.
+    life: u64 = 0
+    /// What a field contains, and where in it the cursor is, in bytes.
+    typed: str = ""
+    caret: u64 = 0
+    /// The user changed the field since it was given the focus.
+    edited: bool = false
+    /// Whether a checkbox is ticked.
+    ticked: bool = false
+}
+
+/// The root is node 0. It stands for the element that the app is in.
+struct Tree {
+    nodes: Vec<TreeNode>
+    /// Places in the list that can be used again.
+    free: Vec<u64>
+    lives: u64
+    /// The element that asked for the focus last, or `NOWHERE`.
+    wants_focus: u64
+}
+
+/// A node, told apart from later ones in the same place.
+@derive(Copy, Eq)
+struct Spot { node: u64, life: u64 }
+
+const NO_SPOT: Spot = Spot { node: NOWHERE, life: 0 }
+
+fn Tree.new() -> Tree { Tree { nodes: [TreeNode { tag: 0, life: 1 }], free: [], lives: 1, wants_focus: NOWHERE } }
+
+fn Tree.spot(t: Tree, node: u64) -> Spot { if node == NOWHERE { NO_SPOT } else { Spot { node, life: t.nodes[node].life } } }
+
+/// Whether the node is still on the page.
+fn Tree.has(t: Tree, spot: Spot) -> bool { spot.life != 0 && t.nodes[spot.node].life == spot.life }
+
+fn Tree.apply(mut t: Tree, ui: Ui, patch: Patch) {
+    let autofocus = ui.names.lookup_str("autofocus") ?? NOWHERE
+    let units: u64 = 0
+    let parent: u64 = 0
+    let node = t.nodes[0].first
+    let outer: Vec<(u64, u64, u64)> = []
+    let kept: Vec<u64> = []
+    let mark = NOWHERE
+    let last = NOWHERE
+    let i: u64 = 0
+    while i < patch.ops.len() {
+        let code = patch.ops[i] & 31
+        let n = (patch.ops[i] >> 5).to_u64()
+        i += 1
+        if code == O_SKIP {
+            for _ in 0..n { node = t.nodes[node].next }
+        } else if code == O_ENTER {
+            parent = node
+            node = t.nodes[node].first
+        } else if code == O_LEAVE {
+            for _ in 1..n { parent = t.nodes[parent].up }
+            node = t.nodes[parent].next
+            parent = t.nodes[parent].up
+        } else if code == O_TEXT {
+            assert t.nodes[node].tag == NOWHERE
+            t.nodes[node].text = take_units(patch.text, mut units, n)
+            node = t.nodes[node].next
+        } else if code == O_ATTR {
+            let value = take_units(patch.text, mut units, patch.ops[i].to_u64())
+            i += 1
+            if n == autofocus { t.wants_focus = parent }
+            t.nodes[parent].attrs.retain { a => a.0 != n }
+            t.nodes[parent].attrs.push((n, move value))
+        } else if code == O_UNATTR {
+            t.nodes[parent].attrs.retain { a => a.0 != n }
+        } else if code == O_PROP {
+            let value = take_units(patch.text, mut units, patch.ops[i].to_u64())
+            i += 1
+            t.show_prop(parent, n, value)
+            t.nodes[parent].props.retain { a => a.0 != n }
+            t.nodes[parent].props.push((n, move value))
+        } else if code == O_UNPROP {
+            t.show_prop(parent, n, "")
+            t.nodes[parent].props.retain { a => a.0 != n }
+        } else if code == O_LEFT {
+            node = NOWHERE
+            for _ in 0..n { node = if node == NOWHERE { t.nodes[parent].last } else { t.nodes[node].prev } }
+        } else if code == O_NEW || code == O_COPY {
+            let made = if code == O_NEW { t.add(TreeNode { tag: n }) } else { t.twin(last) }
+            outer.push((parent, node, made))
+            parent = made
+            node = t.nodes[parent].first
+        } else if code == O_CLOSE {
+            let (up, next, made): (u64, u64, u64) = outer.pop() ?? (0, 0, 0)
+            last = made
+            parent = up
+            node = next
+            t.insert(parent, made, node)
+        } else if code == O_NEWTEXT {
+            let made = t.add(TreeNode { text: take_units(patch.text, mut units, n) })
+            t.insert(parent, made, node)
+        } else if code == O_DELETE {
+            for _ in 0..n {
+                let next = t.nodes[node].next
+                t.take_out(node)
+                t.drop_all(node)
+                node = next
+            }
+        } else if code == O_CLEAR {
+            node = t.nodes[parent].first
+            while node != NOWHERE {
+                let next = t.nodes[node].next
+                t.take_out(node)
+                t.drop_all(node)
+                node = next
+            }
+        } else if code == O_KEEP {
+            let next = t.nodes[node].next
+            t.take_out(node)
+            kept.push(node)
+            node = next
+        } else if code == O_PUT {
+            t.insert(parent, kept[n], node)
+            node = kept[n]
+        } else if code == O_NAME {
+            let _ = take_units(patch.text, mut units, n)
+        } else if code == O_MARK {
+            mark = if node == NOWHERE { t.nodes[parent].last } else { t.nodes[node].prev }
+        } else if code == O_BACK {
+            node = if mark == NOWHERE { t.nodes[parent].first } else { t.nodes[mark].next }
+        } else {
+            assert false
+        }
+    }
+    for k in kept { if t.nodes[k].up == NOWHERE { t.drop_all(k) } }
+}
+
+/// Fields show what the app sets.
+fn Tree.show_prop(mut t: Tree, node: u64, name: u64, value: str) {
+    if name == P_CHECKED { t.nodes[node].ticked = !value.is_empty() }
+    if name == P_VALUE { t.fill(node, value) }
+}
+
+/// Changes what a field contains, with the cursor at the end.
+fn Tree.fill(mut t: Tree, node: u64, value: str) {
+    if t.nodes[node].typed == value { return }
+    t.nodes[node].typed = value.clone()
+    t.nodes[node].caret = value.len()
+}
+
+/// Takes `units` UTF-16 units of the text.
+fn take_units(text: std.bytes.Bytes, mut from: u64, units: u64) -> str {
+    let start = from
+    let left = units
+    while left > 0 {
+        let b = text.byte(from)
+        let size: u64 = if b < 0x80 { 1 } else if b < 0xE0 { 2 } else if b < 0xF0 { 3 } else { 4 }
+        left -= if size == 4 { 2 } else { 1 }
+        from += size
+    }
+    std.text.from_utf8_lossy(text.view_range(start, from))
+}
+
+fn Tree.add(mut t: Tree, move node: TreeNode) -> u64 {
+    t.lives += 1
+    node.life = t.lives
+    if t.free.is_empty() {
+        t.nodes.push(move node)
+        return t.nodes.len() - 1
+    }
+    let at = t.free.pop() ?? 0
+    t.nodes[at] = move node
+    at
+}
+
+/// Puts a node in front of `next`, or at the end.
+fn Tree.insert(mut t: Tree, parent: u64, node: u64, next: u64) {
+    let prev = if next == NOWHERE { t.nodes[parent].last } else { t.nodes[next].prev }
+    if prev == NOWHERE { t.nodes[parent].first = node } else { t.nodes[prev].next = node }
+    if next == NOWHERE { t.nodes[parent].last = node } else { t.nodes[next].prev = node }
+    t.nodes[node].prev = prev
+    t.nodes[node].next = next
+    t.nodes[node].up = parent
+}
+
+fn Tree.take_out(mut t: Tree, node: u64) {
+    let parent = t.nodes[node].up
+    let prev = t.nodes[node].prev
+    let next = t.nodes[node].next
+    if prev == NOWHERE { t.nodes[parent].first = next } else { t.nodes[prev].next = next }
+    if next == NOWHERE { t.nodes[parent].last = prev } else { t.nodes[next].prev = prev }
+    t.nodes[node].up = NOWHERE
+    t.nodes[node].prev = NOWHERE
+    t.nodes[node].next = NOWHERE
+}
+
+/// Forgets a node that was taken out, and everything in it.
+fn Tree.drop_all(mut t: Tree, node: u64) {
+    t.nodes[node].life = 0
+    let kid = t.nodes[node].first
+    while kid != NOWHERE {
+        let next = t.nodes[kid].next
+        t.drop_all(kid)
+        kid = next
+    }
+    t.free.push(node)
+}
+
+fn Tree.twin(mut t: Tree, node: u64) -> u64 {
+    let copy = t.nodes[node].clone()
+    let made = t.add(TreeNode { up: NOWHERE, prev: NOWHERE, next: NOWHERE, first: NOWHERE, last: NOWHERE, ..copy })
+    let kid = t.nodes[node].first
+    while kid != NOWHERE {
+        let new = t.twin(kid)
+        t.insert(made, new, NOWHERE)
+        kid = t.nodes[kid].next
+    }
+    made
+}
+
+/// The place of each node among its siblings, on the way down to `node`.
+fn Tree.path(t: Tree, node: u64) -> Vec<u32> {
+    let path: Vec<u32> = []
+    let at = node
+    while at != 0 {
+        let place: u32 = 0
+        let before = t.nodes[at].prev
+        while before != NOWHERE {
+            place += 1
+            before = t.nodes[before].prev
+        }
+        path.push(place)
+        at = t.nodes[at].up
+    }
+    path.reverse()
+    path
+}
+
+/// The node after `at` in document order that is still inside `top`, or `NOWHERE`.
+fn Tree.after(t: Tree, at: u64, top: u64) -> u64 {
+    if t.nodes[at].first != NOWHERE { t.nodes[at].first } else { t.beyond(at, top) }
+}
+
+/// The first node after `at` and everything in it that is still inside `top`, or `NOWHERE`.
+fn Tree.beyond(t: Tree, move at: u64, top: u64) -> u64 {
+    while at != top {
+        if t.nodes[at].next != NOWHERE { return t.nodes[at].next }
+        at = t.nodes[at].up
+    }
+    NOWHERE
+}
+
+/// All the text inside a node.
+fn Tree.text_in(t: Tree, node: u64) -> str {
+    let text = ""
+    let at = node
+    while at != NOWHERE {
+        if t.nodes[at].tag == NOWHERE { text.push(t.nodes[at].text) }
+        at = t.after(at, node)
+    }
+    text
+}
+
+/// An attribute or property, or `.None`. A property goes before an attribute of that name.
+fn Tree.attr(t: Tree, ui: Ui, node: u64, name: str) -> Option<str> {
+    if t.nodes[node].attrs.is_empty() && t.nodes[node].props.is_empty() { return .None }
+    let .Some(id) = ui.names.lookup_str(name) else { return .None }
+    for a in t.nodes[node].props { if a.0 == id { return .Some(a.1.clone()) } }
+    for a in t.nodes[node].attrs { if a.0 == id { return .Some(a.1.clone()) } }
+    .None
+}
+
+fn Tree.is_element(t: Tree, node: u64) -> bool { t.nodes[node].tag != NOWHERE }
+
+fn Tree.tag(t: Tree, ui: Ui, node: u64) -> str { ui.name_of(t.nodes[node].tag).to_owned() }
+
+fn Ui.name_of(ui: Ui, id: u64) -> view str { ui.names.keys_view()[id] }
+
+// ---- Finding elements ------------------------------------------------------------------------
+
+/// Lists the elements that fit, in document order.
+///
+/// `what` is either the whole text of an element, in which case the innermost ones with that text
+/// are meant, or a small selector: `tag`, `#id`, `.class` and `[attribute=value]`
+/// (`*=` for a part of the value), alone or written together. Elements inside others are given
+/// with a space: `"li .edit"`.
+fn Tree.seek(t: Tree, ui: Ui, what: str) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let _ = t.seek_text(0, what, mut found)
+    if !found.is_empty() { return found }
+    let parts = parts_of(what)
+    let at = t.after(0, 0)
+    while at != NOWHERE {
+        if t.fits_all(ui, at, parts) { found.push(at) }
+        at = t.after(at, 0)
+    }
+    found
+}
+
+/// Finds the innermost elements whose text is `text`, and returns whether there are any.
+fn Tree.seek_text(t: Tree, node: u64, text: str, mut found: Vec<u64>) -> bool {
+    let any = false
+    let kid = t.nodes[node].first
+    while kid != NOWHERE {
+        if t.is_element(kid) && t.seek_text(kid, text, mut found) { any = true }
+        kid = t.nodes[kid].next
+    }
+    if !any && node != 0 && t.text_in(node) == text {
+        found.push(node)
+        any = true
+    }
+    any
+}
+
+/// The parts of a selector: what is between the spaces, except for those in brackets.
+fn parts_of(what: str) -> Vec<str> {
+    let parts: Vec<str> = [""]
+    let boxed = false
+    for i in 0..what.len() {
+        let c = what.byte(i)
+        if c == '[' { boxed = true }
+        if c == ']' { boxed = false }
+        if c == ' ' && !boxed {
+            parts.push("")
+        } else {
+            let last = parts.len() - 1
+            parts[last].push(what[i..i + 1])
+        }
+    }
+    parts
+}
+
+/// Whether the node fits the last part, and the elements around it the ones before.
+fn Tree.fits_all(t: Tree, ui: Ui, node: u64, parts: [str]) -> bool {
+    if !t.is_element(node) || !t.fits(ui, node, parts[parts.len - 1]) { return false }
+    let left = parts.len - 1
+    let at = t.nodes[node].up
+    while left > 0 && at != 0 && at != NOWHERE {
+        if t.fits(ui, at, parts[left - 1]) { left -= 1 }
+        at = t.nodes[at].up
+    }
+    left == 0
+}
+
+/// Whether an element fits one part of a selector.
+fn Tree.fits(t: Tree, ui: Ui, node: u64, part: str) -> bool {
+    if part.is_empty() { return false }
+    let from: u64 = 0
+    while from < part.len() {
+        let end = from + 1
+        let boxed = part.byte(from) == '['
+        while end < part.len() {
+            let c = part.byte(end)
+            if boxed {
+                if c == ']' { break }
+            } else if c == '.' || c == '#' || c == '[' {
+                break
+            }
+            end += 1
+        }
+        let word: str = part[from..end]
+        let ok = if word.starts_with(".") {
+            let class: str = word[1..]
+            " ${t.attr(ui, node, "class") ?? ""} ".contains(" $class ")
+        } else if word.starts_with("#") {
+            (t.attr(ui, node, "id") ?? "") == word[1..]
+        } else if boxed {
+            let eq = word.find("=") ?? word.len()
+            let name: str = word[1..eq]
+            let value: str = if eq < word.len() { word[eq + 1..] } else { "" }
+            end += 1
+            if name.ends_with("*") {
+                (t.attr(ui, node, name[..name.len() - 1]) ?? "").contains(value)
+            } else {
+                (t.attr(ui, node, name) ?? "") == value
+            }
+        } else {
+            word == "*" || ui.name_of(t.nodes[node].tag) == word
+        }
+        if !ok { return false }
+        from = end
+    }
+    true
+}
+
+// ---- HTML ------------------------------------------------------------------------------------
+
+/// Everything on the page, as HTML. Properties are written as attributes with a dot in front.
+fn Tree.html(t: Tree, ui: Ui) -> str {
+    let out = ""
+    t.write_html(ui, t.nodes[0].first, mut out)
+    out
+}
+
+fn Tree.write_html(t: Tree, ui: Ui, move at: u64, mut out: str) {
+    while at != NOWHERE {
+        let tag = t.nodes[at].tag
+        if tag == NOWHERE {
+            out.push(t.nodes[at].text)
+        } else {
+            let attrs: Vec<(str, str)> = []
+            for a in t.nodes[at].attrs { attrs.push((ui.name_of(a.0).to_owned(), a.1.clone())) }
+            for a in t.nodes[at].props { attrs.push((".${ui.name_of(a.0)}", a.1.clone())) }
+            write_tag(ui.name_of(tag), move attrs, mut out)
+            t.write_html(ui, t.nodes[at].first, mut out)
+            out.push("</${ui.name_of(tag)}>")
+        }
+        at = t.nodes[at].next
+    }
+}
+
+fn write_tag(name: str, move attrs: Vec<(str, str)>, mut out: str) {
+    out.push("<$name")
+    attrs.sort_by { a, b => a.0.cmp(b.0) }
+    for a in attrs {
+        out.push(" ${a.0}")
+        if !a.1.is_empty() { out.push("=${std.text.fmt_quoted(a.1)}") }
+    }
+    out.push(">")
+}

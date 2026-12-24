@@ -75,6 +75,8 @@ pub struct Ui {
     priv calls: Vec<Call>
     /// Something that was already drawn in this pass has changed: draw it again.
     priv dirty: bool
+    /// The app itself finished in the last pass.
+    priv over: bool
     /// How many signals fired so far.
     priv fired: u64
     priv names: Map<str, u64>
@@ -163,7 +165,7 @@ fn Ui.hollow() -> Ui {
         pass: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
         run_in: NOWHERE, run_at: 0, scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
-        calls: [], dirty: false, fired: 0, names: Map.new(), fresh_names: [], heard: [], index: Map.new(),
+        calls: [], dirty: false, over: false, fired: 0, names: Map.new(), fresh_names: [], heard: [], index: Map.new(),
         index_of: NOWHERE,
     }
 }
@@ -390,7 +392,7 @@ pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
         ui.in_row = false
         ui.scope = 0
         ui.scopes[0].restart()
-        let _ = app(mut ui)
+        ui.over = app(mut ui).is_some()
         ui.trim(0, ui.scopes[0].seen)
         ui.hit = NOWHERE
         ui.hit_row = NOWHERE

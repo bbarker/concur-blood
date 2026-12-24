@@ -1,0 +1,103 @@
+namespace terminal_demos
+
+struct Demo { name: str, about: str }
+
+fn demos() -> Vec<Demo> {
+    [
+        Demo { name: "hello", about: "a button that counts" },
+        Demo { name: "counter", about: "two counters side by side" },
+        Demo { name: "feet", about: "feet and inches that follow each other" },
+        Demo { name: "login", about: "a form (try the name demo)" },
+        Demo { name: "routing", about: "pages with links" },
+        Demo { name: "keyboard", about: "a keypad for the arrow keys" },
+        Demo { name: "headings", about: "a tree to edit (double-click a heading)" },
+        Demo { name: "todos", about: "a to-do list that is kept" },
+        Demo { name: "calc", about: "a postfix calculator" },
+        Demo { name: "color", about: "finds the colours in a text" },
+        Demo { name: "timers", about: "timers that run at the same time" },
+        Demo { name: "elm", about: "a form in the Elm style" },
+        Demo { name: "clicks", about: "clicks and seconds" },
+        Demo { name: "todomvc", about: "TodoMVC" },
+        Demo { name: "hilo", about: "guess the number" },
+        Demo { name: "splits", about: "times for each boss" },
+        Demo { name: "menu", about: "a menu that opens in place" },
+        Demo { name: "lucky", about: "upstream's example for the terminal" },
+        Demo { name: "snake", about: "the game" },
+    ]
+}
+
+fn show(mut ui: concur.Ui, name: str) -> Option<()> {
+    match name {
+        "hello" => examples.hello.hello(mut ui),
+        "counter" => examples.counter.counters(mut ui),
+        "feet" => examples.feet_to_inches.feet_to_inches(mut ui),
+        "login" => examples.login.login(mut ui),
+        "routing" => examples.routing.routing(mut ui),
+        "keyboard" => examples.keyboard.keypad(mut ui),
+        "headings" => examples.edit_headings.edit_headings(mut ui),
+        "todos" => examples.todos.todos(mut ui),
+        "calc" => examples.calc.calc(mut ui),
+        "color" => examples.color.color(mut ui),
+        "timers" => examples.timers.timers(mut ui),
+        "elm" => examples.elm.elm(mut ui),
+        "clicks" => examples.click_counter.click_counter(mut ui),
+        "todomvc" => examples.todomvc.todomvc(mut ui),
+        "hilo" => examples.hilo.hilo(mut ui),
+        "splits" => examples.splits.splits(mut ui),
+        "menu" => examples.menu.menu_demo(mut ui),
+        "lucky" => examples.snake.lucky_number(mut ui),
+        _ => examples.snake.snake(mut ui),
+    }
+}
+
+/// Shows the menu, and gives the name of what was picked.
+fn pick(mut ui: concur.Ui) -> Option<str> {
+    ui.div { d =>
+        d.h1 { d => d.text("Concur for Blood") }
+        d.table { d =>
+            for demo in demos() {
+                d.tr { d =>
+                    d.td { d => d.button(demo.name) { demo.name.clone() } }
+                    d.td { d => d.text(demo.about) }
+                }
+            }
+        }
+        d.p { d =>
+            d.class("hint")
+            d.text("Tab to move, Enter to open, Ctrl+C to leave")
+        }
+    }
+}
+
+/// Shows one example until Escape is pressed.
+fn one(mut ui: concur.Ui, name: str) -> Option<()> {
+    ui.div { d =>
+        d.add { ui => show(mut ui, name) }
+        d.p { d =>
+            d.class("hint")
+            d.text("Escape to go back")
+        }
+        d.add { ui => ui.retry_until({ key => key == "Escape" }) { ui => ui.key_press("") }.map { move _ => () } }
+    }
+}
+
+fn app(mut ui: concur.Ui) -> Option<()> {
+    let name = ui.call("arg", "0")?.ok() ?? ""
+    if name != "" { return one(mut ui, name) }
+    ui.forever(()) { ui, _ =>
+        let name = pick(mut ui)?
+        one(mut ui, name)
+    }
+}
+
+const CSS: str = "
+.hint { opacity: 0.6; margin-top: 1 }
+.board { white-space: pre }
+.new-todo { width: 100% }
+.todo-list, .filters { list-style: none }
+.filters { display: flex; gap: 2 }
+"
+
+pub fn main() needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc } fails { std.sys.IoError } {
+    let _ = concur.terminal.run(app, concur.terminal.Options { name: "concur-demos", css: CSS })?
+}

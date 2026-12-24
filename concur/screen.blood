@@ -1,0 +1,942 @@
+/// An app on a screen of character cells.
+///
+/// A `Screen` has no terminal of its own. It takes keys and the mouse, does what a browser would
+/// do with them, and says what to write. The package `concur.terminal` connects one to the
+/// terminal that a program runs in, and tests use one as it is:
+///
+/// ```blood
+/// test "enter clicks the button" {
+///     let screen = concur.Screen.open(counter_app, 40, 10)
+///     screen.press("Enter")
+///     assert screen.text() == "State: 1\n[Increment] [Decrement]"
+/// }
+/// ```
+namespace concur
+
+/// A key, named as a browser names it, with the keys that were held down.
+pub struct Press {
+    pub key: str
+    pub ctrl: bool = false
+    pub shift: bool = false
+    pub alt: bool = false
+}
+
+/// Something that is still to happen. Between two of them, the app's effects are answered and the
+/// page is brought up to date.
+enum Todo {
+    Key(Press)
+    /// What a browser does with a key that the app has not taken.
+    Default(Press)
+    Send { spot: Spot, event: str, press: Press }
+    Click { spot: Spot, press: Press, x: u64, y: u64, count: u64 }
+    Focus(Spot)
+    Paste(str)
+}
+
+/// An effect that the screen answers itself.
+struct Waiting { id: u64, name: str, arg: str }
+
+pub struct Screen {
+    priv ui: Ui
+    priv app: fn(mut Ui) -> Option<()>
+    priv patch: Patch
+    priv tree: Tree
+    priv canvas: Canvas
+    priv width: u64
+    priv height: u64
+    /// The first line that is shown.
+    priv top: u64
+    priv focus: Spot
+    /// Where the focus was among the elements that can have it.
+    priv place: u64
+    /// Scroll to where the focus is.
+    priv follow: bool
+    /// The tree shows the last frame, and the canvas shows the tree.
+    priv drawn: bool
+    priv laid: bool
+    priv todo: Vec<Todo>
+    /// Messages for whoever runs the screen.
+    priv calls: Vec<Call>
+    priv waiting: Vec<Waiting>
+    /// The field that the last event was for.
+    priv touched: Spot
+    /// Where the mouse button went down.
+    priv pressed: Spot
+    priv routes: Vec<str>
+    priv held: Vec<str>
+    /// What should get the focus once it is there.
+    priv seek_focus: str
+    /// What the terminal shows, and its cursor.
+    priv shown: Vec<Cell>
+    priv cursor: Option<(u64, u64)>
+}
+
+/// A screen of this size that shows `app`. Before it is drawn, answer what is in
+/// [[Screen.take_calls]].
+pub fn Screen.new(app: fn(mut Ui) -> Option<()>, width: u64, height: u64) -> Screen {
+    let s = Screen {
+        ui: Ui.new(), app, patch: Patch.new(), tree: Tree.new(), canvas: Canvas.new(), width, height, top: 0,
+        focus: NO_SPOT, place: 0, follow: false, drawn: false, laid: false, todo: [], calls: [], waiting: [],
+        touched: NO_SPOT, pressed: NO_SPOT, routes: [""], held: [], seek_focus: "", shown: [], cursor: .None,
+    }
+    s.ui.run { ui => app(mut ui) }
+    s.collect()
+    s
+}
+
+/// Adds a style sheet. The top of `look.blood` says what can be in it.
+pub fn Screen.css(mut s: Screen, sheet: str) {
+    s.canvas.rules.append_move(rules_of(sheet))
+    s.laid = false
+}
+
+/// The app has finished, with nothing left to show.
+pub fn Screen.finished(s: Screen) -> bool { s.ui.over }
+
+// ---- Effects ---------------------------------------------------------------------------------
+
+/// Takes the messages that the screen cannot deal with itself.
+pub fn Screen.take_calls(mut s: Screen) -> Vec<Call> { std.mem.replace(mut s.calls, []) }
+
+/// Hands the effect `id` its answer.
+pub fn Screen.reply(mut s: Screen, id: u64, move answer: Result<str, str>) {
+    s.hand(id, move answer)
+    s.collect()
+}
+
+fn Screen.hand(mut s: Screen, id: u64, move answer: Result<str, str>) {
+    let app = s.app
+    s.drawn = false
+    s.ui.reply(id, move answer) { ui => app(mut ui) }
+}
+
+/// Sorts the app's messages, and answers the ones that the screen knows the answer to.
+fn Screen.collect(mut s: Screen) {
+    loop {
+        let calls = s.ui.take_calls()
+        if calls.is_empty() { return }
+        for call in calls {
+            match call {
+                .Start { id, name, arg } => match name {
+                    "route" => s.hand(id, .Ok(s.route())),
+                    "key" | "click" | "route-change" => s.waiting.push(Waiting { id, name: name.clone(), arg: arg.clone() }),
+                    "held" | "window-size" => {
+                        s.waiting.push(Waiting { id, name: name.clone(), arg: arg.clone() })
+                        s.check(id)
+                    }
+                    _ => s.calls.push(call.clone()),
+                },
+                .Cancel(id) => {
+                    let ours = s.waiting.len()
+                    s.waiting.retain { w => w.id != id }
+                    if s.waiting.len() < ours { continue }
+                    // It may not even have been started.
+                    let started = s.calls.len()
+                    s.calls.retain { c => !(c is .Start { id: its, .. } && its == id) }
+                    if s.calls.len() == started { s.calls.push(call.clone()) }
+                }
+                .Tell { name, arg } => match name {
+                    "set-route" => s.go(arg),
+                    "focus" => s.seek_focus = arg.clone(),
+                    _ => s.calls.push(call.clone()),
+                },
+                .Listen { .. } => {}
+            }
+        }
+    }
+}
+
+/// Answers an effect that waits for something to be different from what the app knows.
+fn Screen.check(mut s: Screen, id: u64) {
+    let now = ""
+    let known = ""
+    for w in s.waiting {
+        if w.id != id { continue }
+        if w.name == "held" {
+            let parts = w.arg.split("\n")
+            known = parts[parts.len() - 1].clone()
+            let wanted = parts[0].split(" ")
+            let down: Vec<str> = []
+            for key in s.held { if wanted.contains(key) { down.push(key.clone()) } }
+            down.sort()
+            now = std.text.join(down, " ")
+        } else {
+            known = w.arg.clone()
+            now = "${s.width} ${s.height}"
+        }
+    }
+    if now != known {
+        s.waiting.retain { w => w.id != id }
+        s.hand(id, .Ok(now))
+    }
+}
+
+/// Checks all effects of one name.
+fn Screen.check_all(mut s: Screen, name: str) {
+    for id in s.waiting_for(name) { s.check(id) }
+    s.collect()
+}
+
+fn Screen.waiting_for(s: Screen, name: str) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for w in s.waiting { if w.name == name { ids.push(w.id) } }
+    ids
+}
+
+/// Answers all effects of one name that are waiting now.
+fn Screen.answer_all(mut s: Screen, name: str, answer: str) {
+    for id in s.waiting_for(name) {
+        // An answer to one can be the end of another.
+        let before = s.waiting.len()
+        s.waiting.retain { w => w.id != id }
+        if s.waiting.len() < before { s.reply(id, .Ok(answer.clone())) }
+    }
+}
+
+fn Screen.route(s: Screen) -> str { s.routes[s.routes.len() - 1].clone() }
+
+fn Screen.go(mut s: Screen, route: str) {
+    if s.route() == route { return }
+    s.routes.push(route.clone())
+    s.answer_all("route-change", route)
+}
+
+/// Follows the last link back.
+fn Screen.back(mut s: Screen) {
+    if s.routes.len() < 2 { return }
+    s.routes.truncate(s.routes.len() - 1)
+    s.answer_all("route-change", s.route())
+}
+
+// ---- What comes in ---------------------------------------------------------------------------
+
+/// A key was pressed. It takes effect in [[Screen.step]], as everything here does.
+pub fn Screen.key(mut s: Screen, move press: Press) { s.todo.insert(0, .Key(move press)) ?? () }
+
+/// A key was let go. Only some terminals can tell.
+pub fn Screen.release(mut s: Screen, key: str) {
+    s.held.retain { k => k != key }
+    s.check_all("held")
+}
+
+/// The keys that are down.
+pub fn Screen.held(s: Screen) -> Vec<str> { s.held.clone() }
+
+/// A text was pasted.
+pub fn Screen.paste(mut s: Screen, text: str) { s.todo.insert(0, .Paste(text.clone())) ?? () }
+
+/// The mouse button went down in a cell.
+pub fn Screen.mouse_down(mut s: Screen, x: u64, y: u64, press: Press) {
+    let node = s.node_at(x, y)
+    s.pressed = s.tree.spot(node)
+    if node == NOWHERE { return }
+    s.todo.push(.Focus(s.tree.spot(s.stop_around(node))))
+    s.todo.push(.Send { spot: s.pressed, event: "mousedown", press: press.clone() })
+}
+
+/// The mouse button was let go in a cell. `count` is 2 when this is the second click of two.
+pub fn Screen.mouse_up(mut s: Screen, x: u64, y: u64, count: u64, press: Press) {
+    let node = s.node_at(x, y)
+    let spot = s.tree.spot(node)
+    if spot != s.pressed { return }
+    let corner = if node == NOWHERE { (x, y + s.top) } else { s.corner(node) }
+    s.todo.push(.Click { spot, press: press.clone(), x: x - corner.0, y: y + s.top - corner.1, count })
+    if node != NOWHERE { s.todo.push(.Send { spot, event: "mouseup", press: press.clone() }) }
+}
+
+/// Goes down by some lines, or up.
+pub fn Screen.scroll(mut s: Screen, lines: i64) {
+    s.lay()
+    let all = s.canvas.lines()
+    let most = if all > s.height { all - s.height } else { 0 }
+    let to = s.top.to_i64() + lines
+    s.top = if to < 0 { 0 } else if to.to_u64() > most { most } else { to.to_u64() }
+}
+
+pub fn Screen.resize(mut s: Screen, width: u64, height: u64) {
+    if width == s.width && height == s.height { return }
+    s.width = width
+    s.height = height
+    s.laid = false
+    s.follow = true
+    s.shown = []
+    s.check_all("window-size")
+}
+
+fn Screen.node_at(mut s: Screen, x: u64, y: u64) -> u64 {
+    s.lay()
+    let at = (y + s.top) * s.width + x
+    if x >= s.width || at >= s.canvas.cells.len() || s.canvas.cells[at].node == 0 { NOWHERE } else { s.canvas.cells[at].node }
+}
+
+/// The first line and column of an element.
+fn Screen.corner(s: Screen, node: u64) -> (u64, u64) {
+    let x = NOWHERE
+    let y = NOWHERE
+    for i in 0..s.canvas.cells.len() {
+        let at = s.canvas.cells[i].node
+        while at != 0 && at != node { at = s.tree.nodes[at].up }
+        if at == node {
+            if y == NOWHERE { y = i / s.width }
+            if i % s.width < x { x = i % s.width }
+        }
+    }
+    (x, y)
+}
+
+/// The innermost element around a node that can have the focus.
+fn Screen.stop_around(s: Screen, node: u64) -> u64 {
+    let at = node
+    while at != 0 {
+        for stop in s.canvas.stops { if stop.0.node == at { return at } }
+        at = s.tree.nodes[at].up
+    }
+    NOWHERE
+}
+
+// ---- What happens then -----------------------------------------------------------------------
+
+/// Does the next thing that is to be done. Returns whether there was one. Before each step,
+/// answer what is in [[Screen.take_calls]] and call [[Screen.draw]].
+pub fn Screen.step(mut s: Screen) -> bool {
+    let .Some(next) = (try s.todo.pop()).ok() else { return false }
+    match next {
+        .Key(press) => s.do_key(press),
+        .Default(press) => s.do_default(press),
+        .Send { spot, event, press } => { let _ = s.send(spot, event, s.detail(spot, press)) }
+        .Click { spot, press, x, y, count } => s.do_click(spot, press, x, y, count),
+        .Focus(spot) => s.do_focus(spot),
+        .Paste(text) => if s.tree.has(s.focus) { s.insert(s.focus.node, text) },
+    }
+    true
+}
+
+/// What an event at this element has to say.
+fn Screen.detail(s: Screen, spot: Spot, press: Press) -> Event {
+    let e = Event { key: press.key.clone(), ctrl: press.ctrl, shift: press.shift, alt: press.alt, ..Event.none() }
+    if s.tree.has(spot) {
+        e.value = s.tree.value_of(s.ui, spot.node)
+        e.checked = s.tree.nodes[spot.node].ticked
+    }
+    e
+}
+
+/// Sends an event to an element. Returns whether the app wants nothing else to happen.
+fn Screen.send(mut s: Screen, spot: Spot, event: str, move detail: Event) -> bool {
+    if !s.drawn { s.draw() }
+    if !s.tree.has(spot) { return false }
+    let .Some(id) = s.ui.names.lookup_str(event) else { return false }
+    let handlers = s.ui.handlers(s.tree.path(spot.node), id)
+    if handlers.is_empty() { return false }
+    let app = s.app
+    let only = s.ui.deliver(handlers, move detail) { ui => app(mut ui) }
+    s.touched = spot
+    s.drawn = false
+    s.collect()
+    only
+}
+
+fn Screen.do_key(mut s: Screen, press: Press) {
+    s.lay()
+    let only = s.send(s.focus, "keydown", s.detail(s.focus, press))
+    for w in s.waiting {
+        if (w.name == "key" || w.name == "held") && !press.ctrl && w.arg.split("\n")[0].split(" ").contains(press.key) { only = true }
+    }
+    if !s.held.contains(press.key) {
+        s.held.push(press.key.clone())
+        s.check_all("held")
+    }
+    s.answer_all("key", press.key)
+    s.todo.push(.Send { spot: s.focus, event: "keyup", press: press.clone() })
+    if !only { s.todo.push(.Default(press.clone())) }
+}
+
+fn Screen.do_focus(mut s: Screen, spot: Spot) {
+    if spot == s.focus || !s.tree.has(spot) { return }
+    let press = Press { key: "" }
+    s.todo.push(.Send { spot, event: "focus", press: press.clone() })
+    if s.tree.has(s.focus) {
+        s.todo.push(.Send { spot: s.focus, event: "blur", press: press.clone() })
+        s.changed(s.focus)
+    }
+    s.focus = spot
+    s.laid = false
+    s.follow = true
+}
+
+/// Tells the app about a field that the user is done with, if it was changed.
+fn Screen.changed(mut s: Screen, spot: Spot) {
+    if !s.tree.nodes[spot.node].edited { return }
+    s.tree.nodes[spot.node].edited = false
+    s.todo.push(.Send { spot, event: "change", press: Press { key: "" } })
+}
+
+fn Screen.control(s: Screen, node: u64) -> Control { control_of(s.ui, s.tree, node, s.tree.tag(s.ui, node)) }
+
+fn Screen.around(s: Screen, node: u64, tag: str) -> u64 {
+    let at = node
+    while at != 0 {
+        if s.tree.is_element(at) && s.ui.name_of(s.tree.nodes[at].tag) == tag { return at }
+        at = s.tree.nodes[at].up
+    }
+    NOWHERE
+}
+
+fn Screen.submit(mut s: Screen, node: u64) {
+    let form = s.around(node, "form")
+    if form != NOWHERE { s.todo.push(.Send { spot: s.tree.spot(form), event: "submit", press: Press { key: "" } }) }
+}
+
+fn Screen.do_click(mut s: Screen, spot: Spot, press: Press, x: u64, y: u64, count: u64) {
+    if !s.tree.has(spot) {
+        s.answer_all("click", "")
+        return
+    }
+    // What is clicked in the end: the button around a picture, or the box that a label is for.
+    let node = spot.node
+    while node != 0 && s.control(node) == .None && s.ui.name_of(s.tree.nodes[node].tag) != "label" { node = s.tree.nodes[node].up }
+    let kind = if node == 0 { Control.None } else { s.control(node) }
+    let was = s.tree.nodes[node].ticked
+    if kind == .Box || kind == .Radio {
+        s.tree.nodes[node].ticked = kind == .Radio || !was
+        s.laid = false
+    }
+    let detail = s.detail(spot, press)
+    detail.x = x.to_f64()
+    detail.y = y.to_f64()
+    if count == 2 { s.todo.push(.Send { spot, event: "dblclick", press: press.clone() }) }
+    let target = s.tree.spot(node)
+    let only = s.send(spot, "click", move detail)
+    s.answer_all("click", "")
+    if node == 0 || !s.tree.has(target) { return }
+    if only {
+        s.tree.nodes[node].ticked = was
+        return
+    }
+    match kind {
+        .Box | .Radio => if s.tree.nodes[node].ticked != was {
+            if kind == .Radio { s.untick_others(node) }
+            s.todo.push(.Send { spot: target, event: "change", press: press.clone() })
+            s.todo.push(.Send { spot: target, event: "input", press: press.clone() })
+        },
+        .Link => {
+            let href = s.tree.attr(s.ui, node, "href") ?? ""
+            if href.starts_with("#") { s.go(href[1..].clone()) }
+        }
+        .Button => if (s.tree.attr(s.ui, node, "type") ?? "submit") == "submit" { s.submit(node) },
+        .Select => s.pick(node, 1),
+        .Text => if count > 0 {
+            s.lay()
+            let text = s.tree.nodes[node].typed.clone()
+            let wide: u64 = 0
+            for cell in s.canvas.cells { if cell.node == node { wide += 1 } }
+            s.tree.nodes[node].caret = fitting(text, field_from(text, s.tree.nodes[node].caret, wide), x)
+            s.laid = false
+        },
+        .None => {
+            // A label.
+            let id = s.tree.attr(s.ui, node, "for") ?? ""
+            let found = NOWHERE
+            let at = if id == "" { s.tree.after(node, node) } else { s.tree.after(0, 0) }
+            while at != NOWHERE && found == NOWHERE {
+                if s.tree.is_element(at) && (if id == "" { s.control(at) != .None } else { (s.tree.attr(s.ui, at, "id") ?? "") == id }) { found = at }
+                at = s.tree.after(at, if id == "" { node } else { 0 })
+            }
+            if found == NOWHERE { return }
+            let its = s.tree.spot(found)
+            s.todo.push(.Click { spot: its, press: press.clone(), x: 0, y: 0, count: 0 })
+            s.todo.push(.Focus(its))
+        }
+        _ => {}
+    }
+}
+
+fn Screen.untick_others(mut s: Screen, node: u64) {
+    let name = s.tree.attr(s.ui, node, "name") ?? ""
+    let at = s.tree.after(0, 0)
+    while at != NOWHERE {
+        if at != node && s.tree.is_element(at) && s.control(at) == .Radio && (s.tree.attr(s.ui, at, "name") ?? "") == name {
+            s.tree.nodes[at].ticked = false
+        }
+        at = s.tree.after(at, 0)
+    }
+}
+
+/// Goes on to another option of a `select`.
+fn Screen.pick(mut s: Screen, node: u64, by: i64) {
+    let options = options_of(s.ui, s.tree, node)
+    if options.is_empty() { return }
+    let now = s.tree.value_of(s.ui, node)
+    let at: i64 = 0
+    for i in 0..options.len() { if options[i].0 == now { at = i.to_i64() } }
+    let count = options.len().to_i64()
+    let next = options[((at + by + count) % count).to_u64()].0.clone()
+    s.tree.fill(node, next)
+    s.laid = false
+    let spot = s.tree.spot(node)
+    s.todo.push(.Send { spot, event: "change", press: Press { key: "" } })
+    s.todo.push(.Send { spot, event: "input", press: Press { key: "" } })
+}
+
+/// Moves the focus to the next element that can have it, or to the one before.
+fn Screen.move_focus(mut s: Screen, back: bool) {
+    s.lay()
+    let n = s.canvas.stops.len()
+    if n == 0 { return }
+    let to = if s.focus == NO_SPOT { 0u64 } else if back { (s.place + n - 1) % n } else { (s.place + 1) % n }
+    s.todo.push(.Focus(s.canvas.stops[to].0))
+}
+
+fn Screen.do_default(mut s: Screen, press: Press) {
+    let kind = if s.tree.has(s.focus) { s.control(s.focus.node) } else { Control.None }
+    let node = s.focus.node
+    let page = if s.height > 1 { s.height.to_i64() - 1 } else { 1 }
+    match press.key {
+        "Tab" => {
+            s.move_focus(press.shift)
+            return
+        }
+        "PageDown" => {
+            s.scroll(page)
+            return
+        }
+        "PageUp" => {
+            s.scroll(-page)
+            return
+        }
+        _ => {}
+    }
+    if (kind == .Text || kind == .Area) && s.edit(node, kind, press) { return }
+    let click = match press.key {
+        "Enter" => kind == .Button || kind == .Link || kind == .Select,
+        " " => kind == .Button || kind == .Box || kind == .Radio || kind == .Select,
+        _ => false,
+    }
+    if click {
+        s.todo.push(.Click { spot: s.focus, press: press.clone(), x: 0, y: 0, count: 0 })
+        return
+    }
+    if kind == .Select && (press.key == "ArrowDown" || press.key == "ArrowUp") {
+        s.pick(node, if press.key == "ArrowDown" { 1i64 } else { -1i64 })
+        return
+    }
+    match press.key {
+        "Enter" => if kind == .Box || kind == .Radio { s.submit(node) },
+        "ArrowDown" => s.scroll(1),
+        "ArrowUp" => s.scroll(-1),
+        "ArrowLeft" => if press.alt { s.back() },
+        " " => s.scroll(page),
+        "Home" => s.top = 0,
+        "End" => s.scroll(s.canvas.lines().to_i64()),
+        _ => {}
+    }
+}
+
+/// Changes a field as a key says. Returns whether the key means something in a field.
+fn Screen.edit(mut s: Screen, node: u64, kind: Control, press: Press) -> bool {
+    let text = s.tree.nodes[node].typed.clone()
+    let caret = s.tree.nodes[node].caret
+    let lines: Vec<(u64, u64)> = if kind == .Area { area_lines(text, s.canvas.area_wide) } else { [(0, text.len())] }
+    let row = line_at(lines, caret)
+    let to = caret
+    let cut = false
+    let key = if press.ctrl {
+        match press.key { "a" => "Home", "e" => "End", "u" => "CutStart", "k" => "CutEnd", "w" => "Backspace", _ => press.key.clone() }
+    } else {
+        press.key.clone()
+    }
+    let words = press.ctrl || press.alt
+    match key {
+        "ArrowLeft" | "Backspace" => {
+            if caret > 0 { to = if words { word_before(text, caret) } else { text.prev_grapheme(caret) } }
+            cut = key == "Backspace"
+        }
+        "ArrowRight" | "Delete" => {
+            if caret < text.len() { to = if words { word_after(text, caret) } else { text.next_grapheme(caret) } }
+            cut = key == "Delete"
+        }
+        "Home" => to = lines[row].0,
+        "End" => to = lines[row].1,
+        "CutStart" => {
+            to = lines[row].0
+            cut = true
+        }
+        "CutEnd" => {
+            to = lines[row].1
+            cut = true
+        }
+        "ArrowUp" | "ArrowDown" => {
+            if kind != .Area { return false }
+            let next = if key == "ArrowUp" { if row == 0 { row } else { row - 1 } } else if row + 1 == lines.len() { row } else { row + 1 }
+            let col = text.str_width_range(lines[row].0, caret)
+            to = fitting(text[..lines[next].1], lines[next].0, col)
+        }
+        "Enter" => {
+            if kind == .Area {
+                s.insert(node, "\n")
+            } else {
+                s.submit(node)
+                s.changed(s.focus)
+            }
+            return true
+        }
+        _ => {
+            if words || key.grapheme_count() != 1 { return false }
+            s.insert(node, key)
+            return true
+        }
+    }
+    if cut {
+        let (from, end) = if to < caret { (to, caret) } else { (caret, to) }
+        if from < end { s.rewrite(node, "${text[..from]}${text[end..]}", from) }
+    } else {
+        s.tree.nodes[node].caret = to
+        s.laid = false
+        s.follow = true
+    }
+    true
+}
+
+fn word_before(text: str, move at: u64) -> u64 {
+    while at > 0 && is_space(text.byte(at - 1)) { at -= 1 }
+    while at > 0 && !is_space(text.byte(at - 1)) { at -= 1 }
+    at
+}
+
+fn word_after(text: str, move at: u64) -> u64 {
+    while at < text.len() && is_space(text.byte(at)) { at += 1 }
+    while at < text.len() && !is_space(text.byte(at)) { at += 1 }
+    at
+}
+
+/// Types a text into a field, where the cursor is.
+fn Screen.insert(mut s: Screen, node: u64, new: str) {
+    let kind = s.control(node)
+    if kind != .Text && kind != .Area { return }
+    let new = if kind == .Text { new.replace("\r", "").replace("\n", " ") } else { new.replace("\r", "") }
+    let text = s.tree.nodes[node].typed.clone()
+    let caret = s.tree.nodes[node].caret
+    let most = std.num.parse_u64(s.tree.attr(s.ui, node, "maxlength") ?? "") ?? NOWHERE
+    if text.grapheme_count() + new.grapheme_count() > most { return }
+    s.rewrite(node, "${text[..caret]}$new${text[caret..]}", caret + new.len())
+}
+
+fn Screen.rewrite(mut s: Screen, node: u64, text: str, caret: u64) {
+    if s.tree.attr(s.ui, node, "readonly") is .Some(_) { return }
+    s.tree.nodes[node].typed = text.clone()
+    s.tree.nodes[node].caret = caret
+    s.tree.nodes[node].edited = true
+    s.laid = false
+    s.follow = true
+    s.todo.push(.Send { spot: s.tree.spot(node), event: "input", press: Press { key: "" } })
+}
+
+// ---- What is on the screen -------------------------------------------------------------------
+
+/// Brings the page up to date.
+pub fn Screen.draw(mut s: Screen) {
+    if s.drawn { return }
+    s.drawn = true
+    s.laid = false
+    s.patch.draw(mut s.ui)
+    s.tree.apply(s.ui, s.patch)
+    if s.tree.has(s.touched) {
+        // The field has changed already. If the app did not go along, change it back.
+        let node = s.touched.node
+        let props = s.tree.nodes[node].props.clone()
+        for p in props {
+            if p.0 == P_CHECKED { s.tree.nodes[node].ticked = !p.1.is_empty() }
+            if p.0 == P_VALUE { s.tree.fill(node, p.1) }
+        }
+    }
+    s.touched = NO_SPOT
+    if s.seek_focus != "" {
+        let found = s.tree.seek(s.ui, s.seek_focus)
+        if !found.is_empty() { s.tree.wants_focus = found[0] }
+        s.seek_focus = ""
+    }
+    if s.tree.wants_focus != NOWHERE {
+        s.todo.push(.Focus(s.tree.spot(s.tree.wants_focus)))
+        s.tree.wants_focus = NOWHERE
+    }
+}
+
+/// Lays the page out again if it changed, and sees to it that something has the focus.
+fn Screen.lay(mut s: Screen) {
+    if s.laid { return }
+    s.laid = true
+    if !s.tree.has(s.focus) { s.focus = NO_SPOT }
+    // Whether this is still much the same page.
+    let left: u64 = 0
+    for stop in s.canvas.stops { if s.tree.has(stop.0) { left += 1 } }
+    let same = left > 0 && left * 2 >= s.canvas.stops.len()
+    s.canvas.lay(s.ui, s.tree, s.width, s.focus.node)
+    let n = s.canvas.stops.len()
+    let place = n
+    for i in 0..n { if s.canvas.stops[i].0 == s.focus { place = i } }
+    if place == n {
+        s.focus = NO_SPOT
+        if n > 0 {
+            // It was on something that is gone. What is in its place now gets it, or the first
+            // element of a page that is all new.
+            place = if !same { 0 } else if s.place < n { s.place } else { n - 1 }
+            s.focus = s.canvas.stops[place].0
+            s.canvas.lay(s.ui, s.tree, s.width, s.focus.node)
+        }
+    }
+    let lines = s.canvas.lines()
+    if s.follow && n > 0 {
+        let y = if s.canvas.caret is .Some(at) { at.1 } else { s.canvas.stops[place].1 }
+        if y < s.top { s.top = y }
+        if y >= s.top + s.height { s.top = y + 1 - s.height }
+    }
+    s.follow = false
+    if n > 0 { s.place = place }
+    if s.top + s.height > lines { s.top = if lines > s.height { lines - s.height } else { 0 } }
+}
+
+/// How many colours a terminal has.
+@derive(Copy, Eq)
+pub enum Colors { None, Palette, Full }
+
+/// Writes what a terminal needs to show the screen, if it shows what this wrote before.
+pub fn Screen.render(mut s: Screen, mut out: std.bytes.Bytes, colors: Colors) {
+    s.lay()
+    let start = out.len()
+    out.push_str("\x1b[?2026h\x1b[?25l")
+    let nothing = out.len()
+    let size = s.width * s.height
+    if s.shown.len() != size {
+        out.push_str("\x1b[0m\x1b[2J")
+        s.shown = []
+        for _ in 0..size { s.shown.push(BLANK) }
+    }
+    let paint = PLAIN
+    let first = true
+    for y in 0..s.height {
+        let next = NOWHERE
+        for x in 0..s.width {
+            let at = (y + s.top) * s.width + x
+            let cell = if at < s.canvas.cells.len() { s.canvas.cells[at] } else { BLANK }
+            let old = s.shown[y * s.width + x]
+            if cell.glyph == old.glyph && cell.paint == old.paint { continue }
+            s.shown[y * s.width + x] = cell
+            // The right half of a wide character comes with the left.
+            if cell.glyph == 0 { continue }
+            if next != x && !s.write_over(next, x, y, paint, mut out) { out.push_str("\x1b[${y + 1};${x + 1}H") }
+            if first || paint != cell.paint { write_paint(cell.paint, colors, mut out) }
+            first = false
+            paint = cell.paint
+            if cell.glyph >= ODD {
+                out.push_str(s.canvas.odd[(cell.glyph - ODD).to_u64()])
+            } else {
+                let one = ""
+                one.push_scalar(cell.glyph)
+                out.push_str(one)
+            }
+            next = x + 1
+            if x + 1 < s.width && (y + s.top) * s.width + x + 1 < s.canvas.cells.len() && s.canvas.cells[at + 1].glyph == 0 { next = x + 2 }
+        }
+    }
+    if !first { out.push_str("\x1b[0m") }
+    let cursor: Option<(u64, u64)> = .None
+    if s.canvas.caret is .Some(at) {
+        if at.1 >= s.top && at.1 < s.top + s.height && at.0 < s.width { cursor = .Some((at.0, at.1 - s.top)) }
+    }
+    if out.len() == nothing && cursor == s.cursor {
+        out.truncate(start)
+        return
+    }
+    s.cursor = cursor
+    if cursor is .Some(at) { out.push_str("\x1b[${at.1 + 1};${at.0 + 1}H\x1b[?25h") }
+    out.push_str("\x1b[?2026l")
+}
+
+/// Gets from one column to another by writing again what is there, which is shorter for a few
+/// plain characters. Returns whether it did.
+fn Screen.write_over(s: Screen, from: u64, to: u64, y: u64, paint: Paint, mut out: std.bytes.Bytes) -> bool {
+    if from >= to || to - from > 6 { return false }
+    for x in from..to {
+        let cell = s.shown[y * s.width + x]
+        if cell.paint != paint || cell.glyph < 32 || cell.glyph > 126 { return false }
+    }
+    for x in from..to { out.push_byte(s.shown[y * s.width + x].glyph.to_u8()) }
+    true
+}
+
+fn write_paint(paint: Paint, colors: Colors, mut out: std.bytes.Bytes) {
+    let code = "\x1b[0"
+    if paint.bits & BOLD != 0 { code.push(";1") }
+    if paint.bits & DIM != 0 { code.push(";2") }
+    if paint.bits & ITALIC != 0 { code.push(";3") }
+    if paint.bits & UNDERLINE != 0 { code.push(";4") }
+    if paint.bits & REVERSE != 0 { code.push(";7") }
+    if paint.bits & STRIKE != 0 { code.push(";9") }
+    if colors != .None {
+        // Pages that set only a background count on black text.
+        push_color(if paint.fg == 0 && paint.bg != 0 { ink_on(paint.bg) } else { paint.fg }, 30, colors, mut code)
+        push_color(paint.bg, 40, colors, mut code)
+    }
+    code.push("m")
+    out.push_str(code)
+}
+
+/// Black or white, whichever can be read on this colour.
+fn ink_on(color: u32) -> u32 {
+    if color >= RGB {
+        let light = (color >> 16 & 255) * 3 + (color >> 8 & 255) * 6 + (color & 255)
+        return if light > 1400 { RGB } else { RGB | 0xffffff }
+    }
+    match color - 1 { 0 | 1 | 4 | 5 | 8 => RGB | 0xffffff, _ => RGB }
+}
+
+fn push_color(color: u32, base: u32, colors: Colors, mut code: str) {
+    if color == 0 { return }
+    if color < 9 {
+        code.push(";${base + color - 1}")
+    } else if color < 17 {
+        code.push(";${base + 60 + color - 9}")
+    } else {
+        let r = color >> 16 & 255
+        let g = color >> 8 & 255
+        let b = color & 255
+        if colors == .Full {
+            code.push(";${base + 8};2;$r;$g;$b")
+        } else if r == g && g == b && r > 7 && r < 239 {
+            code.push(";${base + 8};5;${232 + (r - 8) / 10}")
+        } else {
+            code.push(";${base + 8};5;${16 + 36 * cube(r) + 6 * cube(g) + cube(b)}")
+        }
+    }
+}
+
+/// The nearest of the six levels a palette has for red, green and blue: 0, 95, 135, 175, 215, 255.
+fn cube(level: u32) -> u32 { if level < 48 { 0 } else if level < 115 { 1 } else { (level - 35) / 40 } }
+
+/// The lines on the screen, without spaces at their ends and empty lines at the bottom.
+pub fn Screen.text(mut s: Screen) -> str {
+    s.lay()
+    let all = ""
+    for y in s.top..s.top + s.height {
+        if y >= s.canvas.lines() { break }
+        let line = ""
+        for x in 0..s.width {
+            let glyph = s.canvas.cells[y * s.width + x].glyph
+            if glyph >= ODD { line.push(s.canvas.odd[(glyph - ODD).to_u64()]) } else if glyph != 0 { line.push_scalar(glyph) }
+        }
+        all.push(line.trim_end())
+        all.push("\n")
+    }
+    all.trim_end()
+}
+
+// ---- For tests -------------------------------------------------------------------------------
+
+/// Opens a screen that shows `app`, for a test.
+pub fn Screen.open(app: fn(mut Ui) -> Option<()>, width: u64, height: u64) -> Screen {
+    let s = Screen.new(app, width, height)
+    s.settle()
+    s
+}
+
+/// Does everything that is to be done.
+fn Screen.settle(mut s: Screen) {
+    loop {
+        s.draw()
+        if !s.step() { break }
+    }
+    s.lay()
+}
+
+/// Presses a key: `"Enter"`, `"a"`, `"Shift+Tab"`, `"Ctrl+u"`.
+pub fn Screen.press(mut s: Screen, key: str) {
+    let press = Press { key: "" }
+    let rest = key.clone()
+    loop {
+        if rest.starts_with("Ctrl+") {
+            press.ctrl = true
+        } else if rest.starts_with("Shift+") {
+            press.shift = true
+        } else if rest.starts_with("Alt+") {
+            press.alt = true
+        } else {
+            break
+        }
+        rest = rest[(rest.find("+") ?? 0) + 1..].clone()
+    }
+    press.key = rest.clone()
+    s.key(move press)
+    s.settle()
+}
+
+/// Types a text, one key after another.
+pub fn Screen.type_text(mut s: Screen, text: str) {
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.next_grapheme(at)
+        s.press(text[at..end])
+        at = end
+    }
+}
+
+/// Clicks a cell, or clicks it twice.
+pub fn Screen.click_at(mut s: Screen, x: u64, y: u64, count: u64) {
+    for i in 0..count {
+        s.mouse_down(x, y, Press { key: "" })
+        s.settle()
+        s.mouse_up(x, y, i + 1, Press { key: "" })
+        s.settle()
+    }
+}
+
+/// Clicks where `text` is on the screen.
+pub fn Screen.click(mut s: Screen, text: str) {
+    let y: u64 = 0
+    let found = false
+    for line in s.text().split("\n") {
+        let at = line.find(text) ?? line.len()
+        if !found && at < line.len() {
+            found = true
+            s.click_at(line.str_width_range(0, at), y, 1)
+        }
+        y += 1
+    }
+    an_element_must_fit(found)
+}
+
+/// The effects that whoever runs the screen has to answer, as `name arg`, oldest first.
+pub fn Screen.asks(s: Screen) -> Vec<str> {
+    let out: Vec<str> = []
+    for call in s.calls {
+        match call {
+            .Start { name, arg, .. } => out.push("$name $arg"),
+            .Tell { name, arg } => out.push("$name $arg"),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Answers the oldest effect called `name`.
+pub fn Screen.answer(mut s: Screen, name: str, answer: str) {
+    let running: u64 = 0
+    for call in s.calls { if running == 0 && call is .Start { id, name: its, .. } && its == name { running = id } }
+    an_effect_must_be_running(running != 0)
+    s.calls.retain { c => !(c is .Start { id, .. } && id == running) }
+    s.reply(running, .Ok(answer.clone()))
+    s.settle()
+}
+
+/// Which column and line the text cursor is in, if there is one.
+pub fn Screen.caret(mut s: Screen) -> Option<(u64, u64)> {
+    s.lay()
+    s.canvas.caret
+}
+
+/// The text of the element that has the focus, or what the field contains.
+pub fn Screen.focused(mut s: Screen) -> str {
+    s.lay()
+    if !s.tree.has(s.focus) { return "" }
+    let kind = s.control(s.focus.node)
+    if kind == .Text || kind == .Area || kind == .Select { s.tree.value_of(s.ui, s.focus.node) } else { s.tree.text_in(s.focus.node) }
+}

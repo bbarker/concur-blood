@@ -1,0 +1,12 @@
+/// The examples that make sense in a terminal, in one program:
+///
+///     blood build terminal_demos.main -o build/demos
+///     build/demos          a menu
+///     build/demos snake    one of them
+Package {
+    name: "terminal_demos"
+    entry: "terminal_demos.main"
+    deps: [Dep { name: "concur" }, Dep { name: "concur.terminal", caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env] }, Dep { name: "examples" }]
+    caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env]
+    ffi: Ffi { symbols: [] }
+}

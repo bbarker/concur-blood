@@ -14,27 +14,27 @@ pub struct Page {
     app: fn(mut Ui) -> Option<()>
     /// What the app asked the page to do, in order. Effects stay here until they are answered.
     calls: Vec<Call>
-    /// The page as the instructions of [[Patch]] built it, to check them against the frame.
     patch: Patch
-    dom: Dom
-    /// The frame on screen, with its rows written out.
-    flat: std.bytes.Bytes
+    /// The page as the instructions of [[Patch]] built it.
+    tree: Tree
 }
 
 /// Opens a page that shows `app`.
 pub fn Page.open(app: fn(mut Ui) -> Option<()>) -> Page {
-    let page = Page { ui: Ui.new(), app, calls: [], patch: Patch.new(), dom: Dom.new(), flat: std.bytes.Bytes.new() }
+    let page = Page { ui: Ui.new(), app, calls: [], patch: Patch.new(), tree: Tree.new() }
     page.ui.run { ui => app(mut ui) }
     page.settle()
     page
 }
 
-/// Shows the new frame and collects the app's messages.
+/// Shows the new frame, checks that the instructions led to it, and collects the app's messages.
 fn Page.settle(mut page: Page) {
     page.patch.draw(mut page.ui)
-    page.dom.apply(page.patch)
-    page.flat = page.ui.screen()
-    assert page.dom.html(page.ui) == page.html()
+    page.tree.apply(page.ui, page.patch)
+    let frame = page.ui.screen()
+    let should = ""
+    page.ui.write_html(frame, 0, frame.len(), mut should)
+    assert page.html() == should
     for call in page.ui.take_calls() {
         match call {
             .Cancel(id) => page.calls.retain { c => !(c is .Start { id: running, .. } && running == id) },
@@ -45,16 +45,11 @@ fn Page.settle(mut page: Page) {
 }
 
 /// Everything on the page, as HTML. Properties are written as attributes with a dot in front.
-pub fn Page.html(page: Page) -> str {
-    let out = ""
-    page.ui.write_html(page.flat, 0, page.flat.len(), mut out)
-    out
-}
-
-fn Ui.name_of(ui: Ui, id: u64) -> view str { ui.names.keys_view()[id] }
+pub fn Page.html(page: Page) -> str { page.tree.html(page.ui) }
 
 fn rec_text(b: [u8], at: u64) -> str { std.text.from_utf8_lossy(b[at + 8..at + rec_size(b, at)]) }
 
+/// Writes a frame as HTML.
 fn Ui.write_html(ui: Ui, b: [u8], move at: u64, end: u64, mut out: str) {
     while at < end {
         let next = at + rec_size(b, at)
@@ -77,177 +72,22 @@ fn Ui.write_html(ui: Ui, b: [u8], move at: u64, end: u64, mut out: str) {
     }
 }
 
-fn write_tag(name: str, move attrs: Vec<(str, str)>, mut out: str) {
-    out.push("<$name")
-    attrs.sort_by { a, b => a.0.cmp(b.0) }
-    for a in attrs {
-        out.push(" ${a.0}")
-        if !a.1.is_empty() { out.push("=${std.text.fmt_quoted(a.1)}") }
-    }
-    out.push(">")
-}
-
 /// The text on the page, with one space between pieces.
 pub fn Page.text(page: Page) -> str {
     let out = ""
-    let b = page.flat.view_of()
-    let at: u64 = 0
-    while at < b.len {
-        if rec_kind(b, at) == K_TEXT && rec_size(b, at) > 8 {
+    let at = page.tree.after(0, 0)
+    while at != NOWHERE {
+        let text = page.tree.nodes[at].text.clone()
+        if !text.is_empty() {
             if !out.is_empty() { out.push(" ") }
-            out.push(rec_text(b, at))
+            out.push(text)
         }
-        at = if rec_kind(b, at) == K_ELEMENT { rec_attrs(b, at) } else { at + rec_size(b, at) }
+        at = page.tree.after(at, 0)
     }
     out
 }
 
-// ---- Finding elements ------------------------------------------------------------------------
-
-/// An element on the page: where it is in the frame, and the way to it from the top.
-struct Found { at: u64, path: Vec<u32> }
-
-/// Lists the elements that fit, in document order.
-///
-/// `what` is either the whole text of an element, in which case the innermost ones with that text
-/// are meant, or a small selector: `tag`, `#id`, `.class` and `[attribute=value]`
-/// (`*=` for a part of the value), alone or written together. Elements inside others are given
-/// with a space: `"li .edit"`.
-fn Page.seek(page: Page, what: str) -> Vec<Found> {
-    let found: Vec<Found> = []
-    let path: Vec<u32> = []
-    page.ui.seek(page.flat, 0, page.flat.len(), what, mut path, mut found)
-    if found.is_empty() {
-        for part in parts_of(what) {
-            let inner: Vec<Found> = []
-            if found.is_empty() {
-                page.ui.pick(page.flat, 0, page.flat.len(), part, mut path, mut inner)
-            } else {
-                for f in found {
-                    path = f.path.clone()
-                    let b = page.flat.view_of()
-                    let more: Vec<Found> = []
-                    page.ui.pick(b, rec_kids(b, f.at), f.at + rec_size(b, f.at), part, mut path, mut more)
-                    // One that is in two of them counts once.
-                    for m in more { if inner.is_empty() || m.at > inner[inner.len() - 1].at { inner.push(m.clone()) } }
-                }
-                path = []
-            }
-            found = move inner
-            if found.is_empty() { return found }
-        }
-    }
-    found
-}
-
-/// The parts of a selector: what is between the spaces, except for those in brackets.
-fn parts_of(what: str) -> Vec<str> {
-    let parts: Vec<str> = [""]
-    let boxed = false
-    for i in 0..what.len() {
-        let c = what.byte(i)
-        if c == '[' { boxed = true }
-        if c == ']' { boxed = false }
-        if c == ' ' && !boxed {
-            parts.push("")
-        } else {
-            let last = parts.len() - 1
-            parts[last].push(what[i..i + 1])
-        }
-    }
-    parts
-}
-
-/// Finds the innermost elements whose text is `text`.
-fn Ui.seek(ui: Ui, b: [u8], move at: u64, end: u64, text: str, mut path: Vec<u32>, mut found: Vec<Found>) {
-    let place: u32 = 0
-    while at < end {
-        let next = at + rec_size(b, at)
-        if rec_kind(b, at) == K_ELEMENT {
-            path.push(place)
-            let before = found.len()
-            ui.seek(b, rec_kids(b, at), next, text, mut path, mut found)
-            if found.len() == before && inner_text(b, at) == text { found.push(Found { at, path: path.clone() }) }
-            path.truncate(path.len() - 1)
-        }
-        place += 1
-        at = next
-    }
-}
-
-fn Ui.pick(ui: Ui, b: [u8], move at: u64, end: u64, part: str, mut path: Vec<u32>, mut found: Vec<Found>) {
-    let place: u32 = 0
-    while at < end {
-        let next = at + rec_size(b, at)
-        if rec_kind(b, at) == K_ELEMENT {
-            path.push(place)
-            if ui.fits(b, at, part) { found.push(Found { at, path: path.clone() }) }
-            ui.pick(b, rec_kids(b, at), next, part, mut path, mut found)
-            path.truncate(path.len() - 1)
-        }
-        place += 1
-        at = next
-    }
-}
-
-/// All the text inside the element at `at`.
-fn inner_text(b: [u8], at: u64) -> str {
-    let text = ""
-    let inner = rec_kids(b, at)
-    let end = at + rec_size(b, at)
-    while inner < end {
-        if rec_kind(b, inner) == K_TEXT { text.push(rec_text(b, inner)) }
-        inner = if rec_kind(b, inner) == K_ELEMENT { rec_attrs(b, inner) } else { inner + rec_size(b, inner) }
-    }
-    text
-}
-
-/// An attribute or property of the element at `at`, or nothing.
-fn Ui.attr_of(ui: Ui, b: [u8], at: u64, name: str) -> str {
-    let .Some(id) = ui.names.lookup_str(name) else { return "" }
-    let from = rec_attrs(b, at)
-    let to = rec_kids(b, at)
-    let a = find_attr(b, from, to, K_PROP, id)
-    if a == NOWHERE { a = find_attr(b, from, to, K_ATTR, id) }
-    if a == NOWHERE { "" } else { rec_text(b, a) }
-}
-
-/// Whether the element at `at` fits one part of a selector.
-fn Ui.fits(ui: Ui, b: [u8], at: u64, part: str) -> bool {
-    let from: u64 = 0
-    while from < part.len() {
-        let end = from + 1
-        let boxed = part.byte(from) == '['
-        while end < part.len() {
-            let c = part.byte(end)
-            if boxed {
-                if c == ']' { break }
-            } else if c == '.' || c == '#' || c == '[' {
-                break
-            }
-            end += 1
-        }
-        let word: str = part[from..end]
-        let ok = if word.starts_with(".") {
-            let class: str = word[1..]
-            " ${ui.attr_of(b, at, "class")} ".contains(" $class ")
-        } else if word.starts_with("#") {
-            let id: str = word[1..]
-            ui.attr_of(b, at, "id") == id
-        } else if boxed {
-            let eq = word.find("=") ?? word.len()
-            let name: str = word[1..eq]
-            let value: str = if eq < word.len() { word[eq + 1..] } else { "" }
-            end += 1
-            if name.ends_with("*") { ui.attr_of(b, at, name[..name.len() - 1]).contains(value) } else { ui.attr_of(b, at, name) == value }
-        } else {
-            ui.name_of(rec_name(b, at)) == word
-        }
-        if !ok { return false }
-        from = end
-    }
-    true
-}
+fn Page.seek(page: Page, what: str) -> Vec<u64> { page.tree.seek(page.ui, what) }
 
 /// How many elements fit. [[Page.click]] says what `what` can be.
 pub fn Page.count(page: Page, what: str) -> u64 { page.seek(what).len() }
@@ -256,14 +96,14 @@ pub fn Page.count(page: Page, what: str) -> u64 { page.seek(what).len() }
 pub fn Page.attr(page: Page, what: str, name: str) -> str {
     let found = page.seek(what)
     an_element_must_fit(!found.is_empty())
-    page.ui.attr_of(page.flat, found[0].at, name)
+    page.tree.attr(page.ui, found[0], name) ?? ""
 }
 
 /// The text of the first element that fits.
 pub fn Page.text_of(page: Page, what: str) -> str {
     let found = page.seek(what)
     an_element_must_fit(!found.is_empty())
-    inner_text(page.flat, found[0].at)
+    page.tree.text_in(found[0])
 }
 
 fn an_element_must_fit(found: bool) requires found {}
@@ -278,7 +118,7 @@ pub fn Page.send(mut page: Page, what: str, nth: u64, event: str, move detail: E
     let found = page.seek(what)
     an_element_must_fit(nth < found.len())
     let .Some(id) = page.ui.names.lookup_str(event) else { return false }
-    let handlers = page.ui.handlers(found[nth].path, id)
+    let handlers = page.ui.handlers(page.tree.path(found[nth]), id)
     let app = page.app
     let only = page.ui.deliver(handlers, move detail) { ui => app(mut ui) }
     page.settle()
@@ -351,192 +191,4 @@ fn Page.answer_with(mut page: Page, name: str, move answer: Result<str, str>) {
     let app = page.app
     page.ui.reply(running, move answer) { ui => app(mut ui) }
     page.settle()
-}
-
-// ---- The page as the browser builds it -------------------------------------------------------
-
-/// A node of [[Dom]]. Links are places in its list, or `NOWHERE`.
-struct DomNode {
-    tag: u64 = NOWHERE
-    text: str = ""
-    attrs: Vec<(u64, str)> = []
-    props: Vec<(u64, str)> = []
-    up: u64 = NOWHERE
-    next: u64 = NOWHERE
-    first: u64 = NOWHERE
-}
-
-/// Follows a [[Patch]]'s instructions just as the page's JavaScript does, so that tests check
-/// every step an app takes against the frame it should lead to.
-struct Dom { nodes: Vec<DomNode> }
-
-fn Dom.new() -> Dom { Dom { nodes: [DomNode {}] } }
-
-fn Dom.apply(mut dom: Dom, patch: Patch) {
-    let units: u64 = 0
-    let parent: u64 = 0
-    let node = dom.nodes[0].first
-    let outer: Vec<(u64, u64, u64)> = []
-    let kept: Vec<u64> = []
-    let mark = NOWHERE
-    let last = NOWHERE
-    let i: u64 = 0
-    while i < patch.ops.len() {
-        let code = patch.ops[i] & 31
-        let n = (patch.ops[i] >> 5).to_u64()
-        i += 1
-        if code == O_SKIP {
-            for _ in 0..n { node = dom.nodes[node].next }
-        } else if code == O_ENTER {
-            parent = node
-            node = dom.nodes[node].first
-        } else if code == O_LEAVE {
-            for _ in 1..n { parent = dom.nodes[parent].up }
-            node = dom.nodes[parent].next
-            parent = dom.nodes[parent].up
-        } else if code == O_TEXT {
-            assert dom.nodes[node].tag == NOWHERE
-            dom.nodes[node].text = take_units(patch.text, mut units, n)
-            node = dom.nodes[node].next
-        } else if code == O_ATTR || code == O_PROP {
-            let value = take_units(patch.text, mut units, patch.ops[i].to_u64())
-            i += 1
-            if code == O_ATTR {
-                dom.nodes[parent].attrs.retain { a => a.0 != n }
-                dom.nodes[parent].attrs.push((n, move value))
-            } else {
-                dom.nodes[parent].props.retain { a => a.0 != n }
-                dom.nodes[parent].props.push((n, move value))
-            }
-        } else if code == O_UNATTR {
-            dom.nodes[parent].attrs.retain { a => a.0 != n }
-        } else if code == O_LEFT {
-            let all: Vec<u64> = []
-            node = dom.nodes[parent].first
-            while node != NOWHERE {
-                all.push(node)
-                node = dom.nodes[node].next
-            }
-            if n > 0 { node = all[all.len() - n] }
-        } else if code == O_UNPROP {
-            dom.nodes[parent].props.retain { a => a.0 != n }
-        } else if code == O_NEW || code == O_COPY {
-            let made = if code == O_NEW { dom.add(DomNode { tag: n }) } else { dom.twin(last) }
-            outer.push((parent, node, made))
-            parent = made
-            node = dom.nodes[parent].first
-        } else if code == O_CLOSE {
-            let (up, next, made): (u64, u64, u64) = outer.pop() ?? (0, 0, 0)
-            last = made
-            parent = up
-            node = next
-            dom.insert(parent, made, node)
-        } else if code == O_NEWTEXT {
-            let made = dom.add(DomNode { text: take_units(patch.text, mut units, n) })
-            dom.insert(parent, made, node)
-        } else if code == O_DELETE {
-            for _ in 0..n {
-                let next = dom.nodes[node].next
-                dom.remove(parent, node)
-                node = next
-            }
-        } else if code == O_CLEAR {
-            dom.nodes[parent].first = NOWHERE
-            node = NOWHERE
-        } else if code == O_KEEP {
-            let next = dom.nodes[node].next
-            dom.remove(parent, node)
-            kept.push(node)
-            node = next
-        } else if code == O_PUT {
-            dom.insert(parent, kept[n], node)
-            node = kept[n]
-        } else if code == O_NAME {
-            let _ = take_units(patch.text, mut units, n)
-        } else if code == O_MARK {
-            mark = dom.before(parent, node)
-        } else if code == O_BACK {
-            node = if mark == NOWHERE { dom.nodes[parent].first } else { dom.nodes[mark].next }
-        } else {
-            assert false
-        }
-    }
-}
-
-fn take_units(text: std.bytes.Bytes, mut from: u64, units: u64) -> str {
-    let start = from
-    let left = units
-    while left > 0 {
-        let b = text.byte(from)
-        let size: u64 = if b < 0x80 { 1 } else if b < 0xE0 { 2 } else if b < 0xF0 { 3 } else { 4 }
-        left -= if size == 4 { 2 } else { 1 }
-        from += size
-    }
-    std.text.from_utf8_lossy(text.view_range(start, from))
-}
-
-fn Dom.add(mut dom: Dom, move node: DomNode) -> u64 {
-    dom.nodes.push(move node)
-    dom.nodes.len() - 1
-}
-
-/// The child of `parent` in front of `node`.
-fn Dom.before(dom: Dom, parent: u64, node: u64) -> u64 {
-    let at = dom.nodes[parent].first
-    let last = NOWHERE
-    while at != node {
-        last = at
-        at = dom.nodes[at].next
-    }
-    last
-}
-
-fn Dom.insert(mut dom: Dom, parent: u64, node: u64, next: u64) {
-    let last = dom.before(parent, next)
-    if last == NOWHERE { dom.nodes[parent].first = node } else { dom.nodes[last].next = node }
-    dom.nodes[node].next = next
-    dom.nodes[node].up = parent
-}
-
-fn Dom.remove(mut dom: Dom, parent: u64, node: u64) {
-    let last = dom.before(parent, node)
-    let next = dom.nodes[node].next
-    if last == NOWHERE { dom.nodes[parent].first = next } else { dom.nodes[last].next = next }
-}
-
-fn Dom.twin(mut dom: Dom, node: u64) -> u64 {
-    let made = dom.add(DomNode { next: NOWHERE, up: NOWHERE, first: NOWHERE, ..dom.nodes[node].clone() })
-    let kid = dom.nodes[node].first
-    let last = NOWHERE
-    while kid != NOWHERE {
-        let new = dom.twin(kid)
-        dom.nodes[new].up = made
-        if last == NOWHERE { dom.nodes[made].first = new } else { dom.nodes[last].next = new }
-        last = new
-        kid = dom.nodes[kid].next
-    }
-    made
-}
-
-fn Dom.html(dom: Dom, ui: Ui) -> str {
-    let out = ""
-    dom.write_html(ui, dom.nodes[0].first, mut out)
-    out
-}
-
-fn Dom.write_html(dom: Dom, ui: Ui, move at: u64, mut out: str) {
-    while at != NOWHERE {
-        let tag = dom.nodes[at].tag
-        if tag == NOWHERE {
-            out.push(dom.nodes[at].text)
-        } else {
-            let attrs: Vec<(str, str)> = []
-            for a in dom.nodes[at].attrs { attrs.push((ui.name_of(a.0).to_owned(), a.1.clone())) }
-            for a in dom.nodes[at].props { attrs.push((".${ui.name_of(a.0)}", a.1.clone())) }
-            write_tag(ui.name_of(tag), move attrs, mut out)
-            dom.write_html(ui, dom.nodes[at].first, mut out)
-            out.push("</${ui.name_of(tag)}>")
-        }
-        at = dom.nodes[at].next
-    }
 }

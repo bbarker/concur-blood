@@ -1,0 +1,6 @@
+Package {
+    name: "concur.terminal"
+    version: "0.1.0"
+    deps: [Dep { name: "concur" }]
+    caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env]
+}

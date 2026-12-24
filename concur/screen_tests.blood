@@ -1,0 +1,140 @@
+namespace concur
+
+fn page_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.h1 { d => d.text("Fruit") }
+        d.p { d =>
+            d.text("Some of them are ")
+            d.strong { d => d.text("very") }
+            d.text(" good   for you.")
+        }
+        d.ul { d => for name in ["Apple", "Pear"] { d.li { d => d.text(name) } } }
+        d.table { d =>
+            for row in [("a", "one"), ("bcd", "two")] {
+                d.tr { d =>
+                    d.td { d => d.text(row.0) }
+                    d.td { d => d.text(row.1) }
+                }
+            }
+        }
+        d.div { d =>
+            d.style("border: 1px solid; width: 8ch; text-align: right")
+            d.text("漢 é")
+        }
+    }
+}
+
+test "a page is laid out in lines, lists, tables and boxes" {
+    let screen = Screen.open(page_app, 20, 20)
+    assert screen.text() == "Fruit
+
+Some of them are
+very good for you.
+• Apple
+• Pear
+a   one
+bcd two
+┌──────┐
+│  漢 é│
+└──────┘"
+}
+
+test "keys and the mouse work the buttons" {
+    let screen = Screen.open(counter_app, 40, 10)
+    assert screen.text() == "State: 0
+[Increment] [Decrement]"
+    screen.press("Enter")
+    screen.press(" ")
+    assert screen.text().starts_with("State: 2")
+    screen.press("Tab")
+    assert screen.focused() == "Decrement"
+    screen.press("Enter")
+    screen.press("Shift+Tab")
+    assert screen.focused() == "Increment"
+    screen.click("[Decrement]")
+    screen.click("[Decrement]")
+    assert screen.text().starts_with("State: -1")
+}
+
+fn agree_app(mut ui: Ui) -> Option<()> {
+    let name = ui.div { d =>
+        d.text("Name: ")
+        d.add { ui => ui.text_field("", "who?") }
+    }?
+    let agreed = ui.label { d =>
+        d.input { d =>
+            d.kind("checkbox")
+            d.on_check { yes => yes }
+        }
+        d.text(" Agree")
+    }?
+    ui.div { d =>
+        d.text("$name $agreed ")
+        d.a { d =>
+            d.href("#/next")
+            d.text("Next")
+        }
+        d.add { ui => ui.route_change().map { move _ => () } }
+    }?
+    ui.text("At ${ui.route()?}")
+}
+
+test "fields, boxes, labels and links work" {
+    let screen = Screen.open(agree_app, 40, 10)
+    assert screen.text() == "Name: who?"
+    screen.type_text("Adé x")
+    assert screen.caret() == .Some((11, 0))
+    screen.press("Backspace")
+    screen.press("Ctrl+w")
+    screen.press("Home")
+    screen.type_text("Ms ")
+    screen.press("Enter")
+    assert screen.text() == "[ ] Agree"
+    screen.click("Agree")
+    assert screen.text() == "Ms true Next"
+    screen.press("Enter")
+    assert screen.text() == "At /next"
+}
+
+fn long_app(mut ui: Ui) -> Option<()> {
+    ui.div { d => for i in 0u64..30 { d.div { d => d.button("Line $i") { () } } } }
+}
+
+test "the screen follows the focus and scrolls" {
+    let screen = Screen.open(long_app, 20, 5)
+    screen.press("Shift+Tab")
+    assert screen.text().ends_with("[Line 29]")
+    screen.press("Home")
+    assert screen.text().starts_with("[Line 0]")
+    screen.press("PageDown")
+    screen.press("ArrowDown")
+    assert screen.text().starts_with("[Line 5]")
+}
+
+test "only what changed is written" {
+    let screen = Screen.open(counter_app, 40, 10)
+    let out = std.bytes.Bytes.new()
+    screen.render(mut out, .Full)
+    assert std.text.from_utf8_lossy(out).contains("State: 0")
+    out.clear()
+    screen.render(mut out, .Full)
+    assert out.len() == 0
+    screen.press("Enter")
+    screen.render(mut out, .Full)
+    let wrote = std.text.from_utf8_lossy(out).replace("\x1b", "^")
+    assert wrote == "^[?2026h^[?25l^[1;8H^[0m1^[0m^[?2026l"
+}
+
+fn long_field_app(mut ui: Ui) -> Option<()> {
+    let text = ui.div { d => d.add { ui => ui.text_field("abcdefghijklmnopqrstuvwxyz", "") } }?
+    ui.text(text)
+}
+
+test "a click puts the cursor into a field that shows the end of its text" {
+    let screen = Screen.open(long_field_app, 40, 5)
+    assert screen.text() == "hijklmnopqrstuvwxyz"
+    screen.click("jkl")
+    screen.type_text("-")
+    screen.press("Enter")
+    assert screen.text() == "abcdefghi-jklmnopqrstuvwxyz"
+}

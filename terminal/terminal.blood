@@ -1,0 +1,251 @@
+/// Runs a Concur app in the terminal.
+///
+/// ```blood
+/// pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+///     let _ = concur.terminal.run(counters, concur.terminal.Options {})?
+/// }
+/// ```
+///
+/// Tab and Shift+Tab go from one button, link or field to the next, Enter and Space press them,
+/// and the mouse works too. Ctrl+C leaves.
+///
+/// `fetch` is the one effect of `web/concur.js` that is missing here. In its place there is `arg`:
+/// `ui.call("arg", "0")` is the program's first argument.
+namespace concur.terminal
+
+pub struct Options {
+    /// What the program is called. `ui.store` keeps things in a directory of this name.
+    pub name: str = "concur"
+    /// A style sheet. The top of `concur/look.blood` says what can be in it.
+    pub css: str = ""
+    /// Listen to the mouse. While it does, the terminal's own selection needs Shift.
+    pub mouse: bool = true
+}
+
+/// An effect that is answered later.
+struct Timer { id: u64, due: u64, name: str }
+
+/// A key that is taken to be down until `due`, for terminals that do not say when it is let go.
+struct Down { key: str, due: u64 }
+
+struct Host {
+    screen: concur.Screen
+    timers: Vec<Timer>
+    downs: Vec<Down>
+    kitty: bool
+    /// Where and when the mouse was clicked last.
+    click: (u64, u64, u64)
+    /// Lines for the log, when it would go to the same terminal.
+    log: std.bytes.Bytes
+    dir: str
+}
+
+const MS: u64 = 1_000_000
+
+/// Runs `app` until it finishes, which returns true, or until the user leaves with Ctrl+C.
+pub fn run(app: fn(mut concur.Ui) -> Option<()>, options: Options) -> bool
+    needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
+    fails { std.sys.IoError }
+{
+    if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
+        fail std.sys.io_of(std.os.ENOTTY, "this program needs a terminal")
+    }
+    let (width, height) = size()
+    let screen = concur.Screen.new(app, width, height)
+    screen.css(options.css)
+    let state = std.sys.Env.var("XDG_STATE_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.local/state"
+    let host = Host { screen: move screen, timers: [], downs: [], kitty: false, click: (0, 0, 0), log: std.bytes.Bytes.new(), dir: "$state/${options.name}" }
+    let mouse = if options.mouse { "\x1b[?1000h\x1b[?1006h" } else { "" }
+    let start = "\x1b[?1049h\x1b[?25l$mouse\x1b[?2004h\x1b[>3u\x1b[?u"
+    let undo = "\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l"
+    // The runtime puts the terminal back in order, also when the program crashes or is killed.
+    let failed = std.os.term_exit_enter_raw(0, 1)
+    if failed == 0 { failed = std.os.term_exit_step_for(1, 1, start, undo) }
+    if failed != 0 { fail std.sys.io_of(failed, "cannot take over the terminal") }
+    let result = try host.listen()
+    let _ = std.os.term_exit_finish_for(1, 1)
+    if host.log.len() > 0 { let _ = try std.sys.Stdio.write_err_bytes(host.log) }
+    result?
+}
+
+/// The size of the terminal, in cells.
+fn size() -> (u64, u64) needs { std.sys.Tty } {
+    let out = std.os.from_raw(1)
+    let got = try std.sys.Tty.winsize(out)
+    let _ = std.os.into_raw(move out)
+    if got is .Ok(s) { if s.cols > 0 && s.rows > 0 { return (s.cols.to_u64(), s.rows.to_u64()) } }
+    (80, 24)
+}
+
+fn colors() -> concur.Colors needs { std.sys.Env } {
+    if (std.sys.Env.var("NO_COLOR") ?? "") != "" { return .None }
+    let depth = std.sys.Env.var("COLORTERM") ?? ""
+    if depth == "truecolor" || depth == "24bit" { .Full } else { .Palette }
+}
+
+/// Shows the app and reacts to what happens, until it is over.
+fn Host.listen(mut h: Host) -> bool
+    needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError }
+{
+    let poller = std.sys.Poll.open()?
+    std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let ready: Vec<std.sys.PollEvent> = []
+    let bytes = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.new()
+    let depth = colors()
+    loop {
+        if h.settle() { return true }
+        out.clear()
+        h.screen.render(mut out, depth)
+        if out.len() > 0 { std.sys.Stdio.write_out(out)? }
+        // Nobody says when the terminal changes its size, so look now and then. An escape code
+        // that has begun gets a moment to go on.
+        let wait = if bytes.len() > 0 { 30 * MS } else { 250 * MS }
+        let now = std.sys.Clock.now()
+        for t in h.timers { wait = sooner(wait, now, t.due) }
+        for d in h.downs { wait = sooner(wait, now, d.due) }
+        let n = std.sys.Poll.wait(mut poller, mut ready, .Some(wait))?
+        if n > 0 {
+            if std.sys.Stdio.read_in(mut bytes)? == 0 { return false }
+        }
+        let at: u64 = 0
+        loop {
+            let .Some(heard) = hear(bytes, mut at, n == 0) else { break }
+            if heard is .Key(press) { if press.ctrl && press.key == "c" { return false } }
+            h.take(heard)
+            if h.settle() { return true }
+        }
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(bytes.view_range(at, bytes.len()))
+        bytes = move rest
+        h.tick()
+        let (width, height) = size()
+        h.screen.resize(width, height)
+    }
+}
+
+/// How long to wait when something is due.
+fn sooner(wait: u64, now: u64, due: u64) -> u64 { if due <= now { 0 } else if due - now < wait { due - now } else { wait } }
+
+fn Host.take(mut h: Host, heard: Heard) needs { std.sys.Clock } {
+    match heard {
+        .Key(press) => {
+            if !h.kitty {
+                // Until the key repeats it takes about half a second, and then it goes quickly.
+                let again = h.screen.held().contains(press.key)
+                h.downs.retain { d => d.key != press.key }
+                h.downs.push(Down { key: press.key.clone(), due: std.sys.Clock.now() + if again { 120 * MS } else { 550 * MS } })
+            }
+            h.screen.key(press.clone())
+        }
+        .Release(key) => h.screen.release(key),
+        .Down { x, y, press } => h.screen.mouse_down(x, y, press),
+        .Up { x, y, press } => {
+            let now = std.sys.Clock.now()
+            let twice = h.click.0 == x && h.click.1 == y && now < h.click.2 + 400 * MS
+            // A third click begins again.
+            h.click = (x, y, if twice { 0 } else { now })
+            h.screen.mouse_up(x, y, if twice { 2 } else { 1 }, press)
+        }
+        .Wheel(by) => h.screen.scroll(by),
+        .Paste(text) => h.screen.paste(text),
+        .Kitty => h.kitty = true,
+        .Nothing => {}
+    }
+}
+
+/// Answers the effects that are due.
+fn Host.tick(mut h: Host) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let due: Vec<Timer> = []
+    for t in h.timers { if t.due <= now { due.push(t.clone()) } }
+    h.timers.retain { t => t.due > now }
+    due.sort_by { a, b => a.due.cmp(b.due) }
+    for t in due { h.screen.reply(t.id, .Ok(if t.name == "frame" { "${now / MS}" } else { "" })) }
+    let up: Vec<str> = []
+    for d in h.downs { if d.due <= now { up.push(d.key.clone()) } }
+    h.downs.retain { d => d.due > now }
+    for key in up { h.screen.release(key) }
+}
+
+/// Does everything that can be done now. Returns whether the app is over.
+fn Host.settle(mut h: Host) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env } {
+    loop {
+        // What can be answered at once is answered before anything is drawn.
+        loop {
+            let calls = h.screen.take_calls()
+            if calls.is_empty() { break }
+            for call in calls {
+                match call {
+                    .Start { id, name, arg } => h.start(id, name, arg),
+                    .Cancel(id) => h.timers.retain { t => t.id != id },
+                    .Tell { name, arg } => { let _ = h.do_now(name, arg) }
+                    .Listen { .. } => {}
+                }
+            }
+        }
+        if h.screen.finished() { return true }
+        h.screen.draw()
+        if !h.screen.step() { return false }
+    }
+}
+
+fn Host.start(mut h: Host, id: u64, name: str, arg: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env } {
+    let after = match name { "delay" => std.num.parse_u64(arg) ?? 0, "frame" => 16, _ => 0u64 }
+    if name == "delay" || name == "frame" {
+        h.timers.push(Timer { id, due: std.sys.Clock.now() + after * MS, name: name.clone() })
+    } else {
+        let answer = h.do_now(name, arg)
+        h.screen.reply(id, move answer)
+    }
+}
+
+fn Host.do_now(mut h: Host, name: str, arg: str) -> Result<str, str> needs { std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env } {
+    match name {
+        "log" => {
+            if std.sys.Stdio.is_tty(2) { h.log.push_str("$arg\n") } else { std.sys.Stdio.eprintln(arg) }
+            .Ok("")
+        }
+        "arg" => match std.sys.Env.arg(std.num.parse_u64(arg) ?? 0) { .Some(text) => .Ok(text), .None => .Err("no such argument") },
+        "now" => .Ok("${std.sys.Clock.wall().ns / 1_000_000}"),
+        "random" => {
+            let bytes = (try std.sys.Random.bytes(8)).ok() ?? [0u8; 8].to_vec()
+            let below = std.num.parse_u64(arg) ?? 1
+            .Ok("${std.bytes.load_u64_le(bytes, 0) % if below == 0 { 1 } else { below }}")
+        }
+        "load" => {
+            let got: Option<str> = (try std.sys.Fs.read_text("${h.dir}/${file_name(arg)}")).ok()
+            match got { .Some(text) => .Ok(text), .None => .Err("nothing stored") }
+        }
+        "store" => {
+            let end = arg.find("\n") ?? arg.len()
+            let made = try std.sys.Fs.make_dir_all(h.dir)
+            if made is .Err(_) { return .Err("cannot write to ${h.dir}") }
+            let text: str = if end < arg.len() { arg[end + 1..] } else { "" }
+            let raw: [u8] = text
+            let done = try std.sys.Fs.write("${h.dir}/${file_name(arg[..end])}", raw.to_vec())
+            if done is .Err(_) { .Err("cannot write to ${h.dir}") } else { .Ok("") }
+        }
+        _ => .Err("there is no effect called $name in a terminal"),
+    }
+}
+
+/// A name for a file that is different for every key and has nothing special in it.
+fn file_name(key: str) -> str {
+    let name = ""
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' {
+            name.push_scalar(b.to_u32())
+        } else {
+            name.push("%${std.text.fmt_hex_u64(b.to_u64(), 2)}")
+        }
+    }
+    name
+}
+
+test "file names are safe" {
+    assert file_name("todos-1") == "todos-1"
+    assert file_name("../a") == "%2e%2e%2fa"
+}

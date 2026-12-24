@@ -1,0 +1,319 @@
+/// How things look in a terminal: the part of CSS that makes sense there.
+///
+/// Colours, `font-weight`, `font-style`, `text-decoration`, `opacity`, `white-space`,
+/// `text-align`, `display`, `visibility`, `width`, `height`, `border`, `padding`, `margin`,
+/// `gap`, `flex` and `list-style` are understood, and the rest is passed over. A length in `ch`, or
+/// without a unit, counts cells. An `em` is one line or two columns, and so are 16 pixels.
+namespace concur
+
+/// The colours of CSS that have names.
+const COLORS: str = " aliceblue#f0f8ff antiquewhite#faebd7 aqua#00ffff aquamarine#7fffd4 azure#f0ffff beige#f5f5dc bisque#ffe4c4 black#000000 blanchedalmond#ffebcd blue#0000ff blueviolet#8a2be2 brown#a52a2a burlywood#deb887 cadetblue#5f9ea0 chartreuse#7fff00 chocolate#d2691e coral#ff7f50 cornflowerblue#6495ed cornsilk#fff8dc crimson#dc143c cyan#00ffff darkblue#00008b darkcyan#008b8b darkgoldenrod#b8860b darkgray#a9a9a9 darkgreen#006400 darkgrey#a9a9a9 darkkhaki#bdb76b darkmagenta#8b008b darkolivegreen#556b2f darkorange#ff8c00 darkorchid#9932cc darkred#8b0000 darksalmon#e9967a darkseagreen#8fbc8f darkslateblue#483d8b darkslategray#2f4f4f darkslategrey#2f4f4f darkturquoise#00ced1 darkviolet#9400d3 deeppink#ff1493 deepskyblue#00bfff dimgray#696969 dimgrey#696969 dodgerblue#1e90ff firebrick#b22222 floralwhite#fffaf0 forestgreen#228b22 fuchsia#ff00ff gainsboro#dcdcdc ghostwhite#f8f8ff gold#ffd700 goldenrod#daa520 gray#808080 green#008000 greenyellow#adff2f grey#808080 honeydew#f0fff0 hotpink#ff69b4 indianred#cd5c5c indigo#4b0082 ivory#fffff0 khaki#f0e68c lavender#e6e6fa lavenderblush#fff0f5 lawngreen#7cfc00 lemonchiffon#fffacd lightblue#add8e6 lightcoral#f08080 lightcyan#e0ffff lightgoldenrodyellow#fafad2 lightgray#d3d3d3 lightgreen#90ee90 lightgrey#d3d3d3 lightpink#ffb6c1 lightsalmon#ffa07a lightseagreen#20b2aa lightskyblue#87cefa lightslategray#778899 lightslategrey#778899 lightsteelblue#b0c4de lightyellow#ffffe0 lime#00ff00 limegreen#32cd32 linen#faf0e6 magenta#ff00ff maroon#800000 mediumaquamarine#66cdaa mediumblue#0000cd mediumorchid#ba55d3 mediumpurple#9370db mediumseagreen#3cb371 mediumslateblue#7b68ee mediumspringgreen#00fa9a mediumturquoise#48d1cc mediumvioletred#c71585 midnightblue#191970 mintcream#f5fffa mistyrose#ffe4e1 moccasin#ffe4b5 navajowhite#ffdead navy#000080 oldlace#fdf5e6 olive#808000 olivedrab#6b8e23 orange#ffa500 orangered#ff4500 orchid#da70d6 palegoldenrod#eee8aa palegreen#98fb98 paleturquoise#afeeee palevioletred#db7093 papayawhip#ffefd5 peachpuff#ffdab9 peru#cd853f pink#ffc0cb plum#dda0dd powderblue#b0e0e6 purple#800080 rebeccapurple#663399 red#ff0000 rosybrown#bc8f8f royalblue#4169e1 saddlebrown#8b4513 salmon#fa8072 sandybrown#f4a460 seagreen#2e8b57 seashell#fff5ee sienna#a0522d silver#c0c0c0 skyblue#87ceeb slateblue#6a5acd slategray#708090 slategrey#708090 snow#fffafa springgreen#00ff7f steelblue#4682b4 tan#d2b48c teal#008080 thistle#d8bfd8 tomato#ff6347 turquoise#40e0d0 violet#ee82ee wheat#f5deb3 white#ffffff whitesmoke#f5f5f5 yellow#ffff00 yellowgreen#9acd32 "
+
+/// Colours are numbers: 0 is whatever the terminal uses, 1 to 16 are its own sixteen, and the rest
+/// have `RGB` set above 24 bits of red, green and blue.
+const RGB: u32 = 0x0100_0000
+
+const BOLD: u8 = 1
+const DIM: u8 = 2
+const ITALIC: u8 = 4
+const UNDERLINE: u8 = 8
+const STRIKE: u8 = 16
+const REVERSE: u8 = 32
+
+@derive(Copy, Eq)
+struct Paint { fg: u32, bg: u32, bits: u8 }
+
+const PLAIN: Paint = Paint { fg: 0, bg: 0, bits: 0 }
+
+@derive(Copy, Eq)
+enum Size { Auto, Fit, Cells(u64), Percent(u64) }
+
+@derive(Copy, Eq)
+enum Display { Hidden, Inline, Atom, Block, Flex, Item, Table, Row, Cell }
+
+@derive(Copy, Eq)
+enum Align { Left, Center, Right }
+
+@derive(Copy)
+struct Look {
+    // These also hold for what is inside.
+    paint: Paint
+    pre: bool
+    align: Align
+    marker: bool
+    // These do not.
+    display: Display
+    width: Size
+    height: u64
+    border: bool
+    border_color: u32
+    pad_x: u64
+    pad_y: u64
+    above: u64
+    below: u64
+    gap: u64
+    grow: bool
+}
+
+const START: Look = Look {
+    paint: PLAIN, pre: false, align: .Left, marker: true, display: .Block, width: .Auto, height: 0, border: false,
+    border_color: 0, pad_x: 0, pad_y: 0, above: 0, below: 0, gap: 0, grow: false,
+}
+
+/// How an element of this kind looks inside something that looks like `up`, before any styles.
+fn Look.of_tag(up: Look, tag: str) -> Look {
+    let l = Look {
+        display: .Inline, width: .Auto, height: 0, border: false, border_color: 0, pad_x: 0, pad_y: 0, above: 0,
+        below: 0, gap: 0, grow: false, ..up
+    }
+    match tag {
+        "div" | "p" | "section" | "header" | "footer" | "main" | "nav" | "article" | "aside" | "form" | "ul" | "ol"
+            | "dl" | "dt" | "dd" | "figure" | "figcaption" | "blockquote" | "address" | "details" | "summary"
+            | "legend" | "menu" | "caption" | "optgroup" | "hr" | "dialog" | "body" => l.display = .Block,
+        "h1" | "h2" | "h3" => {
+            l.display = .Block
+            l.paint.bits |= BOLD
+            l.above = 1
+            l.below = 1
+        }
+        "h4" | "h5" | "h6" => {
+            l.display = .Block
+            l.paint.bits |= BOLD
+        }
+        "pre" => {
+            l.display = .Block
+            l.pre = true
+        }
+        "fieldset" => {
+            l.display = .Block
+            l.border = true
+            l.pad_x = 1
+        }
+        "li" => l.display = .Item,
+        "table" => l.display = .Table,
+        "tr" => l.display = .Row,
+        "td" => l.display = .Cell,
+        "th" => {
+            l.display = .Cell
+            l.paint.bits |= BOLD
+        }
+        "button" | "input" | "select" | "textarea" | "progress" | "meter" => l.display = .Atom,
+        "b" | "strong" | "kbd" => l.paint.bits |= BOLD,
+        "i" | "em" | "cite" | "var" | "dfn" => l.paint.bits |= ITALIC,
+        "u" | "ins" | "abbr" => l.paint.bits |= UNDERLINE,
+        "s" => l.paint.bits |= STRIKE,
+        "small" => l.paint.bits |= DIM,
+        "a" => l.paint.bits |= UNDERLINE,
+        "mark" => {
+            l.paint.fg = 1
+            l.paint.bg = 4
+        }
+        "html_style" | "style" | "noscript" | "col" | "colgroup" | "param" | "source" | "track" | "link" | "map"
+            | "option" | "video:source" => l.display = .Hidden,
+        _ => {}
+    }
+    l
+}
+
+/// Changes a look as a list of CSS declarations says.
+fn Look.apply(mut l: Look, css: str) {
+    for line in css.split(";") {
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() { continue }
+        l.declare(line[..colon].trim(), line[colon + 1..].trim())
+    }
+}
+
+fn Look.declare(mut l: Look, name: str, move value: str) {
+    if value.ends_with("!important") { value = value[..value.len() - 10].trim() }
+    match name {
+        "color" => if color_of(value) is .Some(c) { l.paint.fg = c },
+        "background" | "background-color" => for part in value.split_whitespace() {
+            if color_of(part) is .Some(c) { l.paint.bg = c }
+        },
+        "font-weight" => l.set(BOLD, value == "bold" || value == "bolder" || (std.num.parse_u64(value) ?? 0) >= 600),
+        "font-style" => l.set(ITALIC, value != "normal"),
+        "text-decoration" | "text-decoration-line" => {
+            l.set(UNDERLINE, value.contains("underline"))
+            l.set(STRIKE, value.contains("line-through"))
+        }
+        "opacity" => l.set(DIM, value.starts_with("0") || value.starts_with(".")),
+        "white-space" => l.pre = value.starts_with("pre"),
+        "text-align" => l.align = match value { "center" => .Center, "right" | "end" => .Right, _ => .Left },
+        "display" => l.display = match value {
+            "none" => .Hidden,
+            "inline" => .Inline,
+            "inline-block" | "inline-flex" => .Atom,
+            "block" => .Block,
+            "flex" => .Flex,
+            "list-item" => .Item,
+            "table" => .Table,
+            "table-row" => .Row,
+            "table-cell" => .Cell,
+            _ => l.display,
+        },
+        "visibility" => if value == "hidden" { l.display = .Hidden },
+        "width" => l.width = size_of(value),
+        "height" | "min-height" => l.height = cells_down(value),
+        "border" => {
+            l.border = value != "none" && !value.starts_with("0")
+            for part in value.split_whitespace() { if color_of(part) is .Some(c) { l.border_color = c } }
+        }
+        "padding" => {
+            let parts = value.split_whitespace()
+            l.pad_y = cells_down(parts[0])
+            l.pad_x = cells_across(parts[if parts.len() > 1 { 1u64 } else { 0u64 }])
+        }
+        "margin" => {
+            let parts = value.split_whitespace()
+            l.above = cells_down(parts[0])
+            l.below = cells_down(parts[if parts.len() > 2 { 2u64 } else { 0u64 }])
+        }
+        "margin-top" => l.above = cells_down(value),
+        "margin-bottom" => l.below = cells_down(value),
+        "gap" | "column-gap" => {
+            let parts = value.split_whitespace()
+            l.gap = cells_across(parts[parts.len() - 1])
+        }
+        "flex" | "flex-grow" => l.grow = !(value.starts_with("0") || value == "none" || value == "initial"),
+        "list-style" | "list-style-type" => l.marker = value != "none",
+        _ => {}
+    }
+}
+
+fn Look.set(mut l: Look, bit: u8, yes: bool) { l.paint.bits = if yes { l.paint.bits | bit } else { l.paint.bits & ~bit } }
+
+fn color_of(name: str) -> Option<u32> {
+    match name {
+        "" | "inherit" | "currentColor" | "currentcolor" => return .None,
+        "none" | "transparent" | "initial" | "unset" => return .Some(0),
+        "black" => return .Some(1),
+        "red" => return .Some(2),
+        "green" => return .Some(3),
+        "yellow" => return .Some(4),
+        "blue" => return .Some(5),
+        "magenta" | "fuchsia" => return .Some(6),
+        "cyan" | "aqua" => return .Some(7),
+        "gray" | "grey" => return .Some(9),
+        "white" => return .Some(16),
+        _ => {}
+    }
+    if name.starts_with("#") {
+        let digits: str = name[1..]
+        let short = digits.len() == 3 || digits.len() == 4
+        if !short && digits.len() != 6 && digits.len() != 8 { return .None }
+        let c: u32 = 0
+        for i in 0..6 {
+            let digit = digits.byte(if short { i / 2 } else { i })
+            c = c << 4 | match digit {
+                d if d >= '0' && d <= '9' => d - '0',
+                d if d >= 'a' && d <= 'f' => d - 'a' + 10,
+                d if d >= 'A' && d <= 'F' => d - 'A' + 10,
+                _ => return .None,
+            }.to_u32()
+        }
+        return .Some(RGB | c)
+    }
+    if name.starts_with("rgb") {
+        let c: u32 = 0
+        let parts: u64 = 0
+        for part in numbers_in(name) {
+            if parts < 3 { c = c << 8 | (if part > 255 { 255 } else { part }).to_u32() }
+            parts += 1
+        }
+        return if parts < 3 { .None } else { .Some(RGB | c) }
+    }
+    let at = COLORS.find(" $name#") ?? COLORS.len()
+    if at == COLORS.len() { .None } else { color_of(COLORS[at + 1 + name.len()..at + 8 + name.len()]) }
+}
+
+/// The whole numbers in a text.
+fn numbers_in(text: str) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let inside = false
+    let skip = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c >= '0' && c <= '9' {
+            if skip { continue }
+            if !inside { found.push(0) }
+            let last = found.len() - 1
+            if found[last] < 100_000 { found[last] = found[last] * 10 + (c - '0').to_u64() }
+            inside = true
+        } else {
+            skip = c == '.' && inside
+            inside = false
+        }
+    }
+    found
+}
+
+/// A length: ten times its number, and its unit.
+fn length_of(text: str) -> (u64, str) {
+    let tenths: u64 = 0
+    let i: u64 = 0
+    let past: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '.' {
+            past = 1
+        } else if c >= '0' && c <= '9' {
+            if past < 2 && tenths < 1_000_000 { tenths = tenths * 10 + (c - '0').to_u64() }
+            if past > 0 { past += 1 }
+        } else {
+            break
+        }
+        i += 1
+    }
+    if past < 2 { tenths *= 10 }
+    (tenths, text[i..].clone())
+}
+
+fn cells_across(text: str) -> u64 {
+    let (tenths, unit) = length_of(text)
+    match unit { "px" => (tenths + 40) / 80, "em" | "rem" => (tenths * 2 + 5) / 10, _ => (tenths + 5) / 10 }
+}
+
+fn cells_down(text: str) -> u64 {
+    let (tenths, unit) = length_of(text)
+    match unit { "px" => (tenths + 80) / 160, "%" | "vh" => 0, _ => (tenths + 5) / 10 }
+}
+
+fn size_of(text: str) -> Size {
+    if text.ends_with("%") || text.ends_with("vw") { return .Percent(length_of(text).0 / 10) }
+    match text { "fit-content" | "max-content" | "min-content" => .Fit, "auto" => .Auto, _ => .Cells(cells_across(text)) }
+}
+
+// ---- Style sheets ----------------------------------------------------------------------------
+
+/// One rule of a style sheet: the parts of its selector, and its declarations.
+struct Rule { parts: Vec<str>, css: str }
+
+/// Reads a style sheet. Selectors can be those of [[Page.click]], with commas between.
+fn rules_of(sheet: str) -> Vec<Rule> {
+    let rules: Vec<Rule> = []
+    for block in sheet.split("}") {
+        let open = block.find("{") ?? block.len()
+        if open == block.len() { continue }
+        for one in block[..open].clone().split(",") {
+            rules.push(Rule { parts: parts_of(one.trim()), css: block[open + 1..].clone() })
+        }
+    }
+    rules
+}
+
+test "colours, lengths and rules are read" {
+    assert color_of("lightblue") == .Some(RGB | 0xadd8e6)
+    assert color_of("#1af") == .Some(RGB | 0x11aaff)
+    assert color_of("rgb(1, 2.5, 300)") == .Some(RGB | 0x0102ff)
+    assert color_of("red") == .Some(2)
+    assert color_of("solid") is .None
+    assert cells_across("50px") == 6
+    assert cells_across("1.5em") == 3
+    assert cells_down("6em") == 6
+    let l = START
+    l.apply("color: red; text-decoration: underline; padding: 1em 2ch; border: 1px solid #fff")
+    assert l.paint.fg == 2 && l.paint.bits == UNDERLINE && l.pad_y == 1 && l.pad_x == 2 && l.border
+    assert l.border_color == RGB | 0xffffff
+    assert rules_of("a b, .c { color: red } p{}").len() == 3
+}
