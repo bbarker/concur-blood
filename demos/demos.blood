@@ -1,5 +1,5 @@
-/// Every example in one module. The page starts each on its own, by its number here;
-/// `web/site/demos.js` has the same list.
+/// Every example, and every demo of the book, in one module. The pages start each on its own, by its
+/// number here; `web/site/demos.js` has the same list of examples.
 namespace demos
 
 fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
@@ -36,6 +36,42 @@ fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
         29 => examples.multi_entry.multi_entry(mut ui),
         30 => examples.snake.lucky_number(mut ui),
         31 => examples.snake.snake(mut ui),
+        // The book finds its demos here by name.
+        100 => book.tour.hello_demo(mut ui),
+        101 => book.tour.numbers_demo(mut ui),
+        102 => book.tour.drinks_demo(mut ui),
+        103 => book.tour.helm_demo(mut ui),
+        104 => book.tour.say_hello_demo(mut ui),
+        105 => book.tour.pad_demo(mut ui),
+        106 => book.tour.greeting_demo(mut ui),
+        107 => book.tour.field_demo(mut ui),
+        108 => book.tour.ping_pong_demo(mut ui),
+        109 => book.tour.counter_demo(mut ui),
+        110 => book.tour.sum_demo(mut ui),
+        111 => book.tour.full_name_demo(mut ui),
+        112 => book.effects.egg_timer_demo(mut ui),
+        113 => book.effects.fetch_demo(mut ui),
+        114 => book.effects.fingerprint_demo(mut ui),
+        115 => book.design.form_demo(mut ui),
+        116 => book.design.forms_demo(mut ui),
+        117 => book.design.greeter_demo(mut ui),
+        118 => book.design.dashboard_demo(mut ui),
+        119 => book.design.steady_dashboard_demo(mut ui),
+        120 => book.wires.wire_demo(mut ui),
+        121 => book.wires.both_ways_demo(mut ui),
+        122 => book.wires.shy_counter_demo(mut ui),
+        123 => book.wires.trip_demo(mut ui),
+        124 => book.wires.remote_demo(mut ui),
+        125 => book.wires.guests_demo(mut ui),
+        126 => book.signals.hellos_demo(mut ui),
+        127 => book.signals.title_on_top_demo(mut ui),
+        128 => book.signals.ticker_demo(mut ui),
+        129 => book.signals.temperatures_demo(mut ui),
+        130 => book.signals.order_demo(mut ui),
+        131 => book.interop.stars_demo(mut ui),
+        132 => book.questions.guest_book_demo(mut ui),
+        133 => book.questions.folders_demo(mut ui),
+        134 => book.questions.order_demo(mut ui),
         _ => ui.text("There is no such demo."),
     }
 }

@@ -1,0 +1,186 @@
+/// The code of the chapter on signals.
+namespace book.signals
+
+fn choose_greeting(mut ui: concur.Ui) -> Option<str> {
+    ui.div { d =>
+        d.button("Say hello") { "Hello" }
+        d.button("Say namaste") { "Namaste" }
+    }
+}
+
+// region: step
+/// A greeting that can be changed for ever, and is known all the time.
+fn hello(mut s: concur.Sig, first: str) -> str {
+    s.step(first.clone()) { ui, _ =>
+        let word = choose_greeting(mut ui)?
+        ui.div { d =>
+            d.text("$word, sailor! ")
+            d.button("Start over") { () }
+        }?
+        .Some(word)
+    }
+}
+// end
+
+// region: dyn
+fn hello_widget(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s => hello(mut s, "") }
+}
+// end
+
+test "a signal on a page" {
+    let page = concur.Page.open(hello_widget)
+    page.click("Say hello")
+    assert page.text().contains("Hello, sailor!")
+    page.click("Start over")
+    assert page.count("button") == 2
+}
+
+// region: display
+fn title(mut s: concur.Sig, text: str) {
+    s.display { ui => ui.h4 { d => d.text(text) } }
+}
+// end
+
+// region: list
+/// Many greetings in a row. The value is all of theirs.
+fn hellos(mut s: concur.Sig, before: Vec<str>) -> Vec<str> {
+    let now: Vec<str> = []
+    for word in before { now.push(hello(mut s, word)) }
+    now
+}
+
+fn hellos_with_title(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.div { s =>
+            let now = hellos(mut s, ["?", "?"])
+            title(mut s, "Greeted with: ${now[0]}, ${now[1]}")
+        }
+    }
+}
+// end
+
+pub fn hellos_demo(mut ui: concur.Ui) -> Option<()> { hellos_with_title(mut ui) }
+
+// region: loop
+fn title_on_top(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        let first: Vec<str> = ["?", "?"]
+        s.loop_s(move first) { s, before =>
+            title(mut s, "Greeted with: ${before[0]}, ${before[1]}")
+            hellos(mut s, before)
+        }
+    }
+}
+// end
+
+pub fn title_on_top_demo(mut ui: concur.Ui) -> Option<()> { title_on_top(mut ui) }
+
+/// Changes the second greeting and then the first, and reads the title.
+fn title_after_two(app: fn(mut concur.Ui) -> Option<()>) -> str {
+    let page = concur.Page.open(app)
+    assert page.text_of("h4") == "Greeted with: ?, ?"
+    page.click_nth("Say namaste", 1)
+    page.click("Start over")
+    assert page.text_of("h4") == "Greeted with: ?, Namaste"
+    page.click("Say hello")
+    page.click("Start over")
+    page.text_of("h4")
+}
+
+test "a change starts later signals afresh, and a loop gives them back what they had" {
+    assert title_after_two(hellos_with_title) == "Greeted with: Hello, ?"
+    assert title_after_two(title_on_top) == "Greeted with: Hello, Namaste"
+}
+
+// region: ticker
+/// One more every second.
+fn ticker(mut s: concur.Sig, from: i64) -> i64 {
+    s.step(from) { ui, n =>
+        ui.delay(1000)?
+        .Some(n + 1)
+    }
+}
+
+/// Up and down by hand.
+fn by_hand(mut s: concur.Sig, from: i64) -> i64 {
+    s.step(from) { ui, n =>
+        ui.div { d =>
+            d.button("+") { n + 1 }
+            d.button("−") { n - 1 }
+        }
+    }
+}
+
+fn ticking(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        s.loop_s(0i64) { s, n =>
+            s.p { s => s.text("$n") }
+            let ticked = ticker(mut s, n)
+            by_hand(mut s, ticked)
+        }
+    }
+}
+// end
+
+pub fn ticker_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Start the clock")?
+    ticking(mut ui)
+}
+
+test "the clock and the buttons change one number" {
+    let page = concur.Page.open(ticking)
+    page.answer("delay", "")
+    assert page.text_of("p") == "1"
+    page.click("−")
+    page.click("−")
+    assert page.text_of("p") == "-1"
+    page.answer("delay", "")
+    assert page.text_of("p") == "0"
+}
+
+// region: later-from-earlier
+/// Degrees Celsius and Fahrenheit. The second is worked out from the first.
+fn temperatures(mut ui: concur.Ui) -> Option<()> {
+    ui.dyn_signal { s =>
+        let celsius = by_hand(mut s, 20)
+        let fahrenheit = celsius * 9 / 5 + 32
+        s.p { s => s.text("$celsius °C is about $fahrenheit °F.") }
+    }
+}
+// end
+
+pub fn temperatures_demo(mut ui: concur.Ui) -> Option<()> { temperatures(mut ui) }
+
+test "a value made from another" {
+    let page = concur.Page.open(temperatures)
+    page.click("+")
+    assert page.text_of("p") == "21 °C is about 69 °F."
+}
+
+// region: one-shot
+/// Shows a number to change, and finishes with it when the order is sent.
+fn cups(mut ui: concur.Ui) -> Option<str> {
+    ui.one_shot { s =>
+        let n = by_hand(mut s, 1)
+        s.p { s => s.text("Cups of tea: $n") }
+        s.fire_once { ui => ui.button("Order") }?
+        .Some("$n cups of tea")
+    }
+}
+// end
+
+fn ordering(mut ui: concur.Ui) -> Option<()> {
+    let order = cups(mut ui)?
+    ui.text("$order, coming up.")
+}
+
+pub fn order_demo(mut ui: concur.Ui) -> Option<()> { ordering(mut ui) }
+
+test "signals until a button is clicked" {
+    let page = concur.Page.open(ordering)
+    page.click("+")
+    page.click("+")
+    page.click("Order")
+    assert page.text() == "3 cups of tea, coming up."
+}

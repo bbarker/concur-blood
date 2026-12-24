@@ -1,0 +1,291 @@
+/// The code of the quick tour. The book shows what is between `region` and `end`.
+namespace book.tour
+
+// region: sailor
+fn hello(mut ui: concur.Ui) -> Option<()> { ui.text("Hello, sailor!") }
+// end
+
+pub fn hello_demo(mut ui: concur.Ui) -> Option<()> { hello(mut ui) }
+
+test "text is shown" { assert concur.Page.open(hello).html() == "Hello, sailor!" }
+
+// region: finishing
+/// Finishes with a number when the button is clicked.
+fn pick_a_number(mut ui: concur.Ui) -> Option<i64> {
+    ui.div { d => d.button("Seven, please") { 7 } }
+}
+// end
+
+// region: never
+fn hello_for_ever<A: std.Clone + std.Storable>(mut ui: concur.Ui) -> Option<A> {
+    ui.text("Hello, sailor!")
+}
+// end
+
+// region: using
+fn numbers(mut ui: concur.Ui) -> Option<()> {
+    let n = pick_a_number(mut ui)?
+    ui.text("You picked $n.")
+}
+// end
+
+pub fn numbers_demo(mut ui: concur.Ui) -> Option<()> { numbers(mut ui) }
+
+fn either(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.div { d =>
+        d.add { ui => hello_for_ever(mut ui) }
+        d.add(pick_a_number)
+    }?
+    ui.text("$n")
+}
+
+test "a result goes to the next step" {
+    let page = concur.Page.open(numbers)
+    page.click("Seven, please")
+    assert page.text() == "You picked 7."
+    // A widget that never finishes fits wherever a result is wanted.
+    let page = concur.Page.open(either)
+    page.click("Seven, please")
+    assert page.text() == "7"
+}
+
+// region: nested
+fn drinks(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.class("drinks")
+        d.h4 { d => d.text("What will it be?") }
+        d.ul { d =>
+            d.li { d => d.text("Tea") }
+            d.li { d => d.text("Coffee") }
+        }
+    }
+}
+// end
+
+pub fn drinks_demo(mut ui: concur.Ui) -> Option<()> { drinks(mut ui) }
+
+test "elements nest" {
+    assert concur.Page.open(drinks).html() == "<div class=\"drinks\"><h4>What will it be?</h4><ul><li>Tea</li><li>Coffee</li></ul></div>"
+}
+
+// region: orr
+fn port_and_starboard(mut ui: concur.Ui) -> Option<str> {
+    ui.orr { d =>
+        d.button("Port") { "port" }
+        d.button("Starboard") { "starboard" }
+    }
+}
+// end
+
+// region: add
+fn helm(mut ui: concur.Ui) -> Option<()> {
+    let side = ui.div { d =>
+        d.p { d => d.text("Which way?") }
+        d.add(port_and_starboard)
+    }?
+    ui.text("Hard to $side!")
+}
+// end
+
+pub fn helm_demo(mut ui: concur.Ui) -> Option<()> { helm(mut ui) }
+
+test "a widget goes into another one" {
+    let page = concur.Page.open(helm)
+    assert page.html() == "<div><p>Which way?</p><button>Port</button><button>Starboard</button></div>"
+    page.click("Starboard")
+    assert page.text() == "Hard to starboard!"
+}
+
+// region: click
+fn say_hello(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Say hello")?
+    ui.text("Hello, sailor!")
+}
+// end
+
+pub fn say_hello_demo(mut ui: concur.Ui) -> Option<()> { say_hello(mut ui) }
+
+test "a click finishes a button" {
+    let page = concur.Page.open(say_hello)
+    page.click("Say hello")
+    assert page.html() == "Hello, sailor!"
+}
+
+// region: events
+fn pad(mut ui: concur.Ui) -> Option<()> {
+    let start: str = "Click me, with Shift or without."
+    ui.forever(start) { ui, message =>
+        ui.div { d =>
+            d.class("pad")
+            d.on("click") { e =>
+                let shift = if e.shift { ", with Shift" } else { "" }
+                .Some("At ${e.x.to_i64()}, ${e.y.to_i64()}$shift.")
+            }
+            d.text(message)
+        }
+    }
+}
+// end
+
+pub fn pad_demo(mut ui: concur.Ui) -> Option<()> { pad(mut ui) }
+
+test "an event says where it was" {
+    let page = concur.Page.open(pad)
+    let _ = page.send(".pad", 0, "click", concur.Event { x: 12.0, y: 7.0, shift: true, ..concur.Event.none() })
+    assert page.text() == "At 12, 7, with Shift."
+}
+
+// region: greeting
+fn greeting(mut ui: concur.Ui) -> Option<()> {
+    let word = ui.div { d =>
+        d.button("Say hello") { "Hello" }
+        d.button("Say namaste") { "Namaste" }
+    }?
+    ui.text("$word, sailor!")
+}
+// end
+
+pub fn greeting_demo(mut ui: concur.Ui) -> Option<()> { greeting(mut ui) }
+
+test "the first to finish wins" {
+    let page = concur.Page.open(greeting)
+    page.click("Say namaste")
+    assert page.text() == "Namaste, sailor!"
+}
+
+// region: field
+enum Action { Typed(str), Focused }
+
+fn field(mut ui: concur.Ui) -> Option<Action> {
+    ui.input { d =>
+        d.aria_label("Your name")
+        d.on_input { text => Action.Typed(text.clone()) }
+        d.on_focus() { .Focused }
+    }
+}
+// end
+
+// region: field-state
+struct Seen { focused: u64 = 0, text: str = "" }
+
+fn watched_field(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(Seen {}) { ui, seen =>
+        let action = ui.div { d =>
+            d.add(field)
+            d.p { d => d.text("“${seen.text}”. Times focused: ${seen.focused}") }
+        }?
+        .Some(match action {
+            .Typed(text) => Seen { focused: seen.focused, text: text.clone() },
+            .Focused => Seen { focused: seen.focused + 1, text: seen.text.clone() },
+        })
+    }
+}
+// end
+
+pub fn field_demo(mut ui: concur.Ui) -> Option<()> { watched_field(mut ui) }
+
+test "one element, two events" {
+    let page = concur.Page.open(watched_field)
+    let _ = page.send("input", 0, "focus", concur.Event.none())
+    page.input("input", "Ada")
+    assert page.text() == "“Ada”. Times focused: 1"
+}
+
+// region: ping-pong
+fn ping_pong(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        ui.button("Ping")?
+        ui.button("Pong")
+    }
+}
+// end
+
+pub fn ping_pong_demo(mut ui: concur.Ui) -> Option<()> { ping_pong(mut ui) }
+
+test "ping, pong, and again" {
+    let page = concur.Page.open(ping_pong)
+    for next in ["Pong", "Ping", "Pong"] {
+        page.click("button")
+        assert page.text() == next
+    }
+}
+
+// region: counter
+/// Shows a count, and finishes with the next one.
+fn counter(mut ui: concur.Ui, count: i64) -> Option<i64> {
+    ui.div { d =>
+        d.button("-") { count - 1 }
+        d.text(" $count ")
+        d.button("+") { count + 1 }
+    }
+}
+
+fn counting(mut ui: concur.Ui) -> Option<()> { ui.forever(0i64, counter) }
+// end
+
+pub fn counter_demo(mut ui: concur.Ui) -> Option<()> { counting(mut ui) }
+
+// region: counters
+/// Shows many counters, and finishes with all the counts as soon as one changes.
+fn counters(mut ui: concur.Ui, counts: Vec<i64>) -> Option<Vec<i64>> {
+    let (i, changed) = ui.div { d =>
+        for i in 0..counts.len() {
+            d.add { ui => .Some((i, counter(mut ui, counts[i])?)) }
+        }
+    }?
+    let next = counts.clone()
+    next[i] = changed
+    .Some(next)
+}
+// end
+
+// region: sum
+fn sum(mut ui: concur.Ui) -> Option<()> {
+    let start: Vec<i64> = [1, 2, 3]
+    ui.forever(move start) { ui, counts =>
+        let total: i64 = 0
+        for n in counts { total += n }
+        ui.div { d =>
+            d.add { ui => counters(mut ui, counts) }
+            d.p { d => d.text("Together: $total") }
+        }
+    }
+}
+// end
+
+pub fn sum_demo(mut ui: concur.Ui) -> Option<()> { sum(mut ui) }
+
+test "counters count, and add up" {
+    let page = concur.Page.open(counting)
+    page.click("+")
+    page.click("+")
+    page.click("-")
+    assert page.text() == "-  1  +"
+    let page = concur.Page.open(sum)
+    page.click_nth("+", 1)
+    page.click_nth("-", 0)
+    assert page.text_of("p") == "Together: 6"
+    page.click_nth("+", 2)
+    assert page.text_of("p") == "Together: 7"
+}
+
+// region: all
+fn full_name(mut ui: concur.Ui) -> Option<()> {
+    let names = ui.all(["First name", "Last name"]) { ui, hint =>
+        ui.div { d => d.add { ui => ui.text_field("", hint) } }
+    }?
+    ui.text("Pleased to meet you, ${names[0]} ${names[1]}.")
+}
+// end
+
+pub fn full_name_demo(mut ui: concur.Ui) -> Option<()> { full_name(mut ui) }
+
+test "all waits for all" {
+    let page = concur.Page.open(full_name)
+    page.input("[placeholder=Last name]", "Hopper")
+    page.key("[placeholder=Last name]", "Enter")
+    assert page.count("input") == 1
+    page.input("input", "Grace")
+    page.key("input", "Enter")
+    assert page.text() == "Pleased to meet you, Grace Hopper."
+}

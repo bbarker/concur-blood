@@ -33,7 +33,15 @@ pub fn Ui.dyn_signal<A, B: std.Clone + std.Storable>(mut ui: Ui, body: (mut Sig)
 /// Shows signals until their value is `.Some`, and finishes with it. Concur's `oneShot`, or
 /// `demand`.
 pub fn Ui.one_shot<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Sig) -> Option<A>) -> Option<A> {
-    ui.step { u => u.signals(body) }
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let s = Sig { ui: std.mem.replace(mut ui, Ui.hollow()) }
+    let result = body(mut s)
+    let Sig { ui: back } = move s
+    ui = move back
+    ui.leave(up)
+    ui.after(from, move result)
 }
 
 /// A signal that starts as `init`. `widget` is shown with the current value; when it finishes, its

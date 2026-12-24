@@ -1,0 +1,20 @@
+namespace hello
+
+fn hello(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Say hello")?
+    ui.text("Hello, sailor!")
+}
+
+/// The page can hold more than one app. This module has a single one, whatever the number.
+fn app(mut ui: concur.Ui, _: u64) -> Option<()> { hello(mut ui) }
+
+@export("concur")
+pub fn concur_entry(op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 {
+    concur.serve(app, op, handle, n, data, mut out)
+}
+
+test "it says hello after a click" {
+    let page = concur.Page.open(hello)
+    page.click("Say hello")
+    assert page.text() == "Hello, sailor!"
+}

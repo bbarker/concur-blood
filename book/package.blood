@@ -1,0 +1,5 @@
+Package {
+    name: "book"
+    deps: [Dep { name: "concur" }]
+    caps: []
+}

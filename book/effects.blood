@@ -1,0 +1,127 @@
+/// Reaching the world: the console, timers, the network, and effects of your own.
+namespace book.effects
+
+// region: log
+fn greeting_logged(mut ui: concur.Ui) -> Option<()> {
+    let word = ui.div { d =>
+        d.button("Say hello") { "Hello" }
+        d.button("Say namaste") { "Namaste" }
+    }?
+    ui.log("You chose to say $word.")?
+    ui.text("$word, sailor!")
+}
+// end
+
+test "the choice is logged once" {
+    let page = concur.Page.open(greeting_logged)
+    page.click("Say hello")
+    assert page.told() == ["log You chose to say Hello."]
+}
+
+// region: timer
+enum Waited { Ready, Cancelled }
+
+fn egg_timer(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        ui.button("Boil an egg")?
+        let end = ui.div { d =>
+            d.text("Boiling… ")
+            d.add { ui =>
+                ui.delay(3000)?
+                .Some(Waited.Ready)
+            }
+            d.button("Cancel") { .Cancelled }
+        }?
+        ui.div { d =>
+            d.text(match end {
+                .Ready => "Your egg is ready. ",
+                .Cancelled => "No egg, then. ",
+            })
+            d.button("Again") { () }
+        }
+    }
+}
+// end
+
+pub fn egg_timer_demo(mut ui: concur.Ui) -> Option<()> { egg_timer(mut ui) }
+
+// region: timer-test
+test "an egg can be cancelled" {
+    let page = concur.Page.open(egg_timer)
+    page.click("Boil an egg")
+    assert page.waiting() == ["delay 3000"]
+    page.click("Cancel")
+    assert page.waiting().is_empty()
+    assert page.text().contains("No egg")
+
+    page.click("Again")
+    page.click("Boil an egg")
+    page.answer("delay", "")
+    assert page.text().contains("ready")
+}
+// end
+
+// region: fetch
+fn source_of_hello(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Fetch a file")?
+    let reply = ui.orr { d =>
+        d.add { ui => ui.fetch("examples/hello.blood") }
+        d.text("Fetching…")
+    }?
+    match reply {
+        .Ok(code) => ui.pre { d => d.text(code) },
+        .Err(problem) => ui.text("That did not work: $problem"),
+    }
+}
+// end
+
+pub fn fetch_demo(mut ui: concur.Ui) -> Option<()> { source_of_hello(mut ui) }
+
+test "a file arrives, or does not" {
+    let page = concur.Page.open(source_of_hello)
+    page.click("Fetch a file")
+    assert page.text() == "Fetching…"
+    page.answer("fetch", "namespace hello")
+    assert page.html() == "<pre>namespace hello</pre>"
+    let page = concur.Page.open(source_of_hello)
+    page.click("Fetch a file")
+    page.fail_call("fetch", "404 Not Found")
+    assert page.text() == "That did not work: 404 Not Found"
+}
+
+// region: own-effect
+/// The SHA-256 of a text, worked out by the browser.
+fn digest(mut ui: concur.Ui, text: str) -> Option<Result<str, str>> {
+    ui.call("digest", text)
+}
+
+fn fingerprint(mut ui: concur.Ui) -> Option<()> {
+    ui.forever("") { ui, last =>
+        ui.div { d =>
+            d.add { ui =>
+                let text = ui.text_field_with_button("", "Any text", "Fingerprint")?
+                .Some(match digest(mut ui, text)? {
+                    .Ok(hash) => "$text: $hash",
+                    .Err(problem) => "The browser refused: $problem",
+                })
+            }
+            if last != "" { d.p { d => d.code { d => d.text(last) } } }
+        }
+    }
+}
+// end
+
+pub fn fingerprint_demo(mut ui: concur.Ui) -> Option<()> { fingerprint(mut ui) }
+
+test "the page works out the digest" {
+    let page = concur.Page.open(fingerprint)
+    page.input("input", "tea")
+    page.click("Fingerprint")
+    assert page.waiting() == ["digest tea"]
+    page.answer("digest", "c0ffee")
+    assert page.text_of("code") == "tea: c0ffee"
+    page.input("input", "tea")
+    page.click("Fingerprint")
+    page.fail_call("digest", "not here")
+    assert page.text_of("code") == "The browser refused: not here"
+}
