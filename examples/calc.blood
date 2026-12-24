@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 /// A calculator that wants the operator last: `5 ⏎ 3 -` is 2.
 ///
 /// The buttons are shown in one place and their clicks are dealt with in another. A remote

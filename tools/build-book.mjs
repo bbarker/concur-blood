@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Turns book/book.md into one page, site/index.html. Needs only node.
 //
 //     node tools/build-book.mjs [output]
@@ -187,6 +191,7 @@ ${contents()}
 <main>
 <p class="problem" role="alert" hidden></p>
 ${body}
+<footer class="legal"><a href="licences.txt">Licences</a></footer>
 </main>
 </div>
 <script type="module" src="book.js"></script>

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Puts the versions of Blood and wasm-opt that this repository is tested with into a folder, for
 # Linux on x86-64:
 #     tools/install.sh ~/tools && export PATH=~/tools/blood:~/tools/binaryen/bin:$PATH

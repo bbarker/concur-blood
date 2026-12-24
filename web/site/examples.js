@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import { load } from "./concur.js";
 import { defineCounter } from "./js-counter.js";
 import { demos } from "./demos.js";
@@ -18,8 +22,8 @@ for (const { id, title, about, file, upstream } of demos) {
   details.addEventListener("toggle", async () => {
     const reply = await fetch(file);
     const code = reply.ok ? await reply.text() : `Could not load ${file}.`;
-    // The tests at the end are left out here; they are in the repository.
-    details.querySelector("code").innerHTML = highlight(code.replace(/\n(?:fn type_\w+|fn add|test |fn enter)[^]*$/, "\n").trim());
+    // The licence notice and the tests at the end are left out here; they are in the repository.
+    details.querySelector("code").innerHTML = highlight(code.replace(/^\/\/ This Source Code Form[^]*?\n\n/, "").replace(/\n(?:fn type_\w+|fn add|test |fn enter)[^]*$/, "\n").trim());
   }, { once: true });
 }
 // The page was empty while the browser looked for the part in the address.

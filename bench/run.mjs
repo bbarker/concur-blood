@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Measures the pages that tools/build-bench.sh made, each in a browser of its own:
 //     node bench/run.mjs [chromium|firefox] [samples] [only tests with this in their name]
 // A run of all tests is written to bench/results/<browser>.json, for tools/build-benchmark.mjs.

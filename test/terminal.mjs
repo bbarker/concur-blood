@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Works the examples in a real terminal: a tmux of its own, 70 columns wide.
 //     blood build terminal_demos.main -o build/demos && node test/terminal.mjs [part of a name]
 import assert from "node:assert/strict";

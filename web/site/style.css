@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+   License, v. 2.0. If a copy of the MPL was not distributed with this
+   file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 :root {
   color-scheme: light dark;
   --paper: #fbfaf8; --ink: #22201e; --soft: #6a645d; --line: #e0dbd3; --panel: #ffffff; --code: #f4f1ec;
@@ -82,3 +86,4 @@ details pre { max-height: 32rem; } .upstream { font-size: .9rem; color: var(--so
 .pocket button { width: 100%; min-width: 3rem; } .pocket td { padding: 2px; }
 .sortable > div { padding-block: .1rem; } .sortable .handle { cursor: grab; touch-action: none; }
 .dragging { cursor: grabbing; user-select: none; } .dragging > div > * { pointer-events: none; }
+.legal { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .85rem; }

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Drives headless Chromium (over CDP) or Firefox (over WebDriver BiDi), without dependencies.
 // Set CHROMIUM and FIREFOX to the programs to use; by default they are looked up on the PATH.
 import { spawn } from "node:child_process";

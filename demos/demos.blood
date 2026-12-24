@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 /// Every example, and every demo of the book, in one module. The pages start each on its own, by its
 /// number here; `web/site/demos.js` has the same list of examples.
 namespace demos

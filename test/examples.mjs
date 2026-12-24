@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Works every example on the built site with a real mouse and keyboard.
 //     node test/examples.mjs [chromium|firefox] [part of a name]
 import assert from "node:assert/strict";

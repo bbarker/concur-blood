@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 /// The tree of headings once more, made of signals. Every part always has a current value, so
 /// there are no messages to pass up.
 namespace examples.edit_headings_signals

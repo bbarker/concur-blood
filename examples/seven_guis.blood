@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 /// The first four of the 7GUIs (https://eugenkiss.github.io/7guis/): counter, temperature converter,
 /// flight booker and timer. The other three are in `crud.blood`, `circles.blood` and `cells.blood`;
 /// upstream has only placeholders for them.

@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+   License, v. 2.0. If a copy of the MPL was not distributed with this
+   file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 /* What the benchmark page adds to style.css and book.css. */
 :root { --one: #a81e2a; --two: #8b857d; --three: #c4beb5; --grid: #e9e5de; }
 @media (prefers-color-scheme: dark) { :root { --one: #f0666d; --two: #9a9288; --three: #5f5952; --grid: #2e2a28; } }

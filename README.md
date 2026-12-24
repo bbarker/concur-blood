@@ -72,4 +72,11 @@ Two examples behave differently on purpose. Upstream's postfix calculator takes 
 
 ## Licence
 
-[MIT](LICENSE). Concur was created by Anupam Jain. [THIRD-PARTY.md](THIRD-PARTY.md) lists what comes from others and under which licences.
+[Mozilla Public License 2.0](LICENSE) (MPL-2.0). The source files carry its notice. Two things are different:
+
+- `starter/` is there to be copied, and is under the [BSD Zero Clause License](starter/LICENSE): do with it what you like.
+- `bench/leptos` and `examples/performance.blood` come from js-framework-benchmark and stay under the [Apache License 2.0](bench/leptos/LICENSE).
+
+An app that uses Concur can have any licence, also a closed one. If you pass the app on, say where the source of Concur can be found, and share the changes that you made to Concur's own files.
+
+Concur was created by Anupam Jain. [THIRD-PARTY.md](THIRD-PARTY.md) lists what comes from others, with the notices of their licences.

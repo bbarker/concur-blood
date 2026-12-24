@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // The examples, in the order of `demos/demos.blood`.
 const PS = "https://github.com/purescript-concur/purescript-concur-react/blob/master/examples/src/Test/";
 const HS = "https://github.com/ajnsit/concur/blob/master/";

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 /// A square for each key, one after another. Q ends it. Upstream this draws in a window of its own
 /// with SDL; here the squares are a picture on the page.
 namespace examples.squares

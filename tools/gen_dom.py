@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Writes concur/dom.blood: one function per HTML element, attribute and event.
 
 Run `python3 tools/gen_dom.py` after changing the lists here."""
@@ -160,7 +164,11 @@ consts = "".join(
     for x in xs
 )
 
-text = f"""// Written by tools/gen_dom.py. Change that and run it again.
+text = f"""// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Written by tools/gen_dom.py. Change that and run it again.
 namespace concur
 
 /// Every name the page knows from the start. A record holds a name's place in this list.

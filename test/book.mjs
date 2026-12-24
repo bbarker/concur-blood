@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Works every demo of the book on the built site with a real mouse and keyboard, and checks the
 // page itself: its links, its width, and that it is silent on the console.
 //     node test/book.mjs [chromium|firefox] [part of a demo's name]

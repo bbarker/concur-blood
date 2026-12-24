@@ -1,6 +1,6 @@
 # Work by others
 
-Concur for Blood is a port. The design, the examples and parts of the code come from the projects below.
+Concur for Blood is a port, and is itself under the [Mozilla Public License 2.0](LICENSE). The design, the examples and parts of the code come from the projects below. Their notices still hold for what comes from them.
 
 ## Concur for PureScript
 
@@ -74,7 +74,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## js-framework-benchmark
 
-[js-framework-benchmark](https://github.com/krausest/js-framework-benchmark), under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). `examples/performance.blood` is a port of its table app and uses its words. `bench/leptos` is its app for Leptos by Greg Johnston, changed to build with Leptos 0.8: the version in `Cargo.toml`, and two expressions in `src/lib.rs`.
+[js-framework-benchmark](https://github.com/krausest/js-framework-benchmark), under the [Apache License 2.0](bench/leptos/LICENSE). `examples/performance.blood` is a port of its table app and uses its words. `bench/leptos` is its app for Leptos by Greg Johnston, changed to build with Leptos 0.8: the version in `Cargo.toml`, and two expressions in `src/lib.rs`.
 
 ## The Concur documentation
 

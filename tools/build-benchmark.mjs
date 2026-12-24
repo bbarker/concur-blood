@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Makes site/benchmark.html from the results in bench/results. Needs only node.
 //     node tools/build-benchmark.mjs [output]
 import fs from "node:fs";
@@ -78,6 +82,7 @@ ${ALL.map(([f, name]) => `<tr><th scope="row">${name}</th><td>${kb(sizes[f].raw)
 node bench/run.mjs chromium 24
 node bench/run.mjs firefox 24</code></pre>
 <p>The code is in <a href="${REPO_URL}/tree/main/bench"><code>bench</code></a>.</p>
+<footer class="legal"><a href="licences.txt">Licences</a></footer>
 </main>
 </body>
 </html>

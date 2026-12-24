@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 /// Tabs, one of which keeps its state while the others are shown.
 ///
 /// Whatever is taken off the page is forgotten. The counter's state is therefore in a wire that

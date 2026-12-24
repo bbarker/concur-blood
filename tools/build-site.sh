@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Builds the web site into site/. Needs blood, node and wasm-opt (or WASM_OPT).
 # With REPO_URL set, the pages link to the repository.
 set -euo pipefail
@@ -8,6 +12,7 @@ blood build demos --emit cdylib --target wasm32-unknown-unknown --opt 3 -o build
 "${WASM_OPT:-wasm-opt}" --all-features -O4 build/demos.wasm -o site/demos.wasm
 cp web/concur.js web/site/*.{html,css,js,svg} site/
 cp examples/*.blood site/examples/
+cat THIRD-PARTY.md <(printf '\n\n') LICENSE <(printf '\n\n') bench/leptos/LICENSE > site/licences.txt
 node tools/build-book.mjs
 node tools/build-benchmark.mjs
 if [ -n "${REPO_URL:-}" ]; then sed -i "s|<!--repo-->|<a href=\"$REPO_URL\">Source</a>|" site/*.html; fi
