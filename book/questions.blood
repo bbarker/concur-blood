@@ -1,0 +1,214 @@
+/// The code of the last chapters: rules, limits and questions.
+namespace book.questions
+
+// region: ask
+fn ask_and_greet(mut ui: concur.Ui) -> Option<()> {
+    let name = ui.text_field("", "What is your name?")?
+    ui.text("Hello, $name")
+}
+// end
+
+// region: ask-three
+fn guest_book(mut ui: concur.Ui) -> Option<()> {
+    let names: Vec<str> = []
+    for i in 1..=3u64 {
+        let name = ui.text_field("", "Who is guest number $i?")?
+        ui.div { d =>
+            d.text("Hello, $name. ")
+            d.button("Next") { () }
+        }?
+        names.push(name)
+    }
+    ui.text("That was ${names[0]}, ${names[1]} and ${names[2]}.")
+}
+// end
+
+pub fn guest_book_demo(mut ui: concur.Ui) -> Option<()> { guest_book(mut ui) }
+
+test "three guests, one after another" {
+    let page = concur.Page.open(ask_and_greet)
+    page.input("input", "Eve")
+    page.key("input", "Enter")
+    assert page.text() == "Hello, Eve"
+    let page = concur.Page.open(guest_book)
+    for name in ["Ada", "Grace", "Mary"] {
+        page.input("input", name)
+        page.key("input", "Enter")
+        assert page.text().starts_with("Hello, $name.")
+        page.click("Next")
+    }
+    assert page.text() == "That was Ada, Grace and Mary."
+}
+
+// region: wrong-steps
+/// Wrong: which steps it takes depends on a value that can change under it.
+fn door_wrong(mut ui: concur.Ui, open: concur.Wire<bool>) -> Option<()> {
+    ui.watch(open) { ui, is_open =>
+        if is_open {
+            let name = ui.text_field("", "Who goes there?")?
+            ui.text("Come in, $name.")
+        } else {
+            ui.button("Knock")?
+            ui.text("Nobody answers.")
+        }
+    }
+}
+// end
+
+// region: right-steps
+/// Right: `with` starts over when the door opens or closes.
+fn door(mut ui: concur.Ui, open: concur.Wire<bool>) -> Option<()> {
+    ui.with(open) { ui, is_open =>
+        if is_open {
+            let name = ui.text_field("", "Who goes there?")?
+            ui.text("Come in, $name.")
+        } else {
+            ui.button("Knock")?
+            ui.text("Nobody answers.")
+        }
+    }
+}
+// end
+
+fn house(mut ui: concur.Ui, front: (mut concur.Ui, concur.Wire<bool>) -> Option<()>) -> Option<()> {
+    ui.local(false) { ui, open =>
+        ui.div { d =>
+            d.add { ui => front(mut ui, open) }
+            d.add { ui =>
+                ui.forever(()) { ui, _ =>
+                    ui.button("Handle")?
+                    ui.update(open) { o => o = !o }
+                }
+            }
+        }
+    }
+}
+
+fn good_house(mut ui: concur.Ui) -> Option<()> { house(mut ui, door) }
+fn bad_house(mut ui: concur.Ui) -> Option<()> { house(mut ui, door_wrong) }
+
+test "the right door can be opened after a knock" {
+    let page = concur.Page.open(good_house)
+    page.click("Knock")
+    page.click("Handle")
+    page.input("input", "Ada")
+    page.key("input", "Enter")
+    assert page.text() == "Come in, Ada. Handle"
+    // The wrong one works for as long as nobody touches the handle.
+    let page = concur.Page.open(bad_house)
+    page.click("Knock")
+    assert page.text() == "Nobody answers. Handle"
+}
+
+// region: recursion
+struct Folder { name: str, inside: Vec<Folder> = [] }
+
+fn folder(mut d: concur.Node<str>, f: Folder) {
+    d.li { d =>
+        d.button(f.name) { f.name.clone() }
+        if !f.inside.is_empty() { d.ul { d => folders(mut d, f.inside) } }
+    }
+}
+
+/// Calls `folder` again, from outside its closures.
+fn folders(mut d: concur.Node<str>, all: Vec<Folder>) {
+    for f in all { folder(mut d, f) }
+}
+// end
+
+fn browsing(mut ui: concur.Ui) -> Option<()> {
+    let root: Vec<Folder> = [
+        Folder { name: "music", inside: [Folder { name: "jazz" }, Folder { name: "opera" }] }
+        Folder { name: "letters" }
+    ]
+    ui.forever("nothing yet") { ui, open =>
+        ui.div { d =>
+            d.ul { d => folders(mut d, root) }
+            d.p { d => d.text("Opened: $open") }
+        }
+    }
+}
+
+pub fn folders_demo(mut ui: concur.Ui) -> Option<()> { browsing(mut ui) }
+
+test "folders in folders" {
+    let page = concur.Page.open(browsing)
+    assert page.count("li li") == 2
+    page.click("opera")
+    assert page.text_of("p") == "Opened: opera"
+}
+
+// region: checkpoint
+/// How far the order has come. This is all it takes to pick it up again.
+enum Stage { Drink, Size(str), Paid(str, str) }
+
+/// One step further.
+fn next_stage(mut ui: concur.Ui, stage: Stage) -> Option<Stage> {
+    match stage {
+        .Drink => {
+            let drink = one_of(mut ui, "What would you like?", ["Tea", "Coffee"])?
+            .Some(.Size(drink))
+        }
+        .Size(drink) => {
+            let size = one_of(mut ui, "How much ${drink.lower()}?", ["Small", "Large"])?
+            .Some(.Paid(drink.clone(), size))
+        }
+        .Paid(drink, size) => {
+            ui.div { d =>
+                d.text("$size ${drink.lower()}, coming up. ")
+                d.button("Order again") { () }
+            }?
+            .Some(.Drink)
+        }
+    }
+}
+
+/// Goes from step to step, and keeps the last one in the browser.
+fn order(mut ui: concur.Ui) -> Option<()> {
+    let saved = ui.load("book-order")?
+    ui.forever(read_stage(saved ?? "")) { ui, stage =>
+        ui.store("book-order", write_stage(stage))?
+        next_stage(mut ui, stage)
+    }
+}
+// end
+
+fn one_of(mut ui: concur.Ui, question: str, answers: [str]) -> Option<str> {
+    ui.div { d =>
+        d.p { d => d.text(question) }
+        for a in answers { d.button(a) { a.clone() } }
+    }
+}
+
+// region: checkpoint-text
+fn write_stage(stage: Stage) -> str {
+    match stage {
+        .Drink => "",
+        .Size(drink) => drink.clone(),
+        .Paid(drink, size) => "$drink,$size",
+    }
+}
+
+fn read_stage(text: str) -> Stage {
+    let parts = text.split(",")
+    if text == "" { return .Drink }
+    if parts.len() == 1 { return .Size(text.clone()) }
+    .Paid(parts[0].clone(), parts[1].clone())
+}
+// end
+
+pub fn order_demo(mut ui: concur.Ui) -> Option<()> { order(mut ui) }
+
+test "an order is picked up where it was left" {
+    let page = concur.Page.open(order)
+    page.fail_call("load", "nothing stored")
+    page.click("Coffee")
+    assert page.told() == ["store book-order\n", "store book-order\nCoffee"]
+    let page = concur.Page.open(order)
+    page.answer("load", "Coffee")
+    assert page.text_of("p") == "How much coffee?"
+    page.click("Large")
+    assert page.text() == "Large coffee, coming up.  Order again"
+    page.click("Order again")
+    assert page.text_of("p") == "What would you like?"
+}

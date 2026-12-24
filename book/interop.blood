@@ -1,0 +1,36 @@
+/// A widget made in JavaScript, among those made in Blood.
+namespace book.interop
+
+// region: stars
+fn stars(mut ui: concur.Ui, given: str) -> Option<str> {
+    ui.div { d =>
+        d.opaque("star-rating") { d =>
+            d.attr("value", given)
+            d.on("rate") { e => .Some(e.value.clone()) }
+        }
+    }
+}
+
+fn review(mut ui: concur.Ui) -> Option<()> {
+    ui.forever("0") { ui, given =>
+        ui.div { d =>
+            d.add { ui => stars(mut ui, given) }
+            d.p { d =>
+                d.text(if given == "0" { "How was it?" } else { "$given out of 5. Thank you!" })
+            }
+            d.button("Take it back") { "0" }
+        }
+    }
+}
+// end
+
+pub fn stars_demo(mut ui: concur.Ui) -> Option<()> { review(mut ui) }
+
+test "the component's event finishes the widget" {
+    let page = concur.Page.open(review)
+    let _ = page.send("star-rating", 0, "rate", concur.Event { value: "4", ..concur.Event.none() })
+    assert page.text_of("p") == "4 out of 5. Thank you!"
+    assert page.attr("star-rating", "value") == "4"
+    page.click("Take it back")
+    assert page.text_of("p") == "How was it?"
+}

@@ -1,0 +1,279 @@
+// Works every demo of the book on the built site with a real mouse and keyboard, and checks the
+// page itself: its links, its width, and that it is silent on the console.
+//     node test/book.mjs [chromium|firefox] [part of a demo's name]
+// With SHOTS=folder, it also leaves pictures there.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { open, serve } from "../tools/browser.mjs";
+
+const browser = process.argv[2] ?? "chromium";
+const only = process.argv[3] ?? "";
+const site = new URL("../site", import.meta.url).pathname;
+const server = await serve({ "/": site });
+let page;
+const until = async (what, code) => {
+  for (let i = 0; i < 300; i++) {
+    if (await page.eval(code)) return;
+    await page.sleep(20);
+  }
+  throw new Error(`waited for ${what}`);
+};
+const start = async (options) => {
+  page = await open(browser, options);
+  await page.goto(`${server.url}/`);
+  await until("the page to start", `document.documentElement.dataset.ready === ""`);
+};
+await start({ width: 1200, height: 900 });
+
+let id;
+const text = () => page.eval(`document.querySelector("#${id}").innerText.replace(/\\s+/g, " ").trim()`);
+const count = (what) => page.eval(`document.querySelectorAll("#${id} ${what}").length`);
+/// Clicks the nth element of a kind with this text; an empty text fits all.
+const click = async (what, { nth = 0, among = "button" } = {}) => {
+  const found = await page.eval(`(() => {
+    document.querySelectorAll("[data-target]").forEach((e) => delete e.dataset.target);
+    const all = [...document.querySelectorAll("#${id} ${among}")].filter((e) => ["", e.textContent.trim()].includes(${JSON.stringify(what)}));
+    if (all[${nth}]) all[${nth}].dataset.target = "";
+    return all.length > ${nth};
+  })()`);
+  assert.ok(found, `no ${among} “${what}” in “${await text()}”`);
+  await page.click("[data-target]");
+};
+const field = async (value, { nth = 0, enter = false, among = "input" } = {}) => {
+  await click("", { among, nth });
+  await page.eval("document.activeElement.select?.()");
+  await page.type(value);
+  if (enter) await page.press("Enter");
+};
+const shows = async (part) => {
+  try { await until("", `document.querySelector("#${id}").innerText.replace(/\\s+/g, " ").includes(${JSON.stringify(part)})`); }
+  catch { assert.fail(`expected “${part}” in “${await text()}”`); }
+};
+const is = async (all) => assert.equal(await text(), all);
+
+const tests = {
+  "tour-hello": () => is("Hello, sailor!"),
+  "tour-numbers": async () => { await click("Seven, please"); await is("You picked 7."); },
+  "tour-drinks": async () => { await is("What will it be? Tea Coffee"); assert.equal(await count("li"), 2); },
+  "tour-helm": async () => { await click("Starboard"); await is("Hard to starboard!"); },
+  "tour-say_hello": async () => { await click("Say hello"); await is("Hello, sailor!"); },
+  "tour-pad": async () => { await click("", { among: ".pad" }); assert.match(await text(), /^At \d+, \d+\.$/); },
+  "tour-greeting": async () => { await click("Say namaste"); await is("Namaste, sailor!"); },
+  "tour-field": async () => {
+    await field("Ada");
+    await is("“Ada”. Times focused: 1");
+    assert.equal(await page.eval(`document.querySelector("#${id} input").value`), "Ada");
+  },
+  "tour-ping_pong": async () => { for (const next of ["Pong", "Ping", "Pong"]) { await click(""); await is(next); } },
+  "tour-counter": async () => { await click("+"); await click("+"); await click("-"); await is("- 1 +"); },
+  "tour-sum": async () => {
+    await click("+", { nth: 2 });
+    await click("-");
+    await shows("Together: 6");
+    await click("+", { nth: 1 });
+    await shows("Together: 7");
+  },
+  "tour-full_name": async () => {
+    await field("Hopper", { nth: 1, enter: true });
+    assert.equal(await count("input"), 1);
+    await field("Grace", { enter: true });
+    await is("Pleased to meet you, Grace Hopper.");
+  },
+  "effects-egg_timer": async () => {
+    await click("Boil an egg");
+    await shows("Boiling…");
+    await click("Cancel");
+    await shows("No egg, then.");
+    await click("Again");
+    await click("Boil an egg");
+    await shows("Your egg is ready.");
+  },
+  "effects-fetch": async () => { await click("Fetch a file"); await shows("namespace examples.hello"); },
+  "effects-fingerprint": async () => {
+    await field("tea");
+    await click("Fingerprint");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tea")))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    await shows(`tea: ${hash}`);
+  },
+  "design-form": async () => {
+    await field("Ada");
+    await click("", { among: "[type=checkbox]" });
+    await click("Submit");
+    await is("Welcome, Ada, to be remembered.");
+  },
+  "design-forms": async () => {
+    await field("Grace", { among: "input:not([type=checkbox])", nth: 1 });
+    await click("Submit", { nth: 1 });
+    await field("Ada");
+    await click("Submit");
+    await is("Welcome, Ada and Grace.");
+  },
+  "design-greeter": async () => {
+    await click("Say hello");
+    await shows("Hello, sailor!");
+    await click("Start over");
+    await shows("Greeted before: Hello");
+  },
+  "design-dashboard": async () => {
+    await click("Start measuring");
+    await click("Make a mark");
+    await shows("Marks: 1");
+    await shows("Marks: 0");
+  },
+  "design-steady_dashboard": async () => {
+    await click("Start measuring");
+    await click("Make a mark");
+    const seen = new Set();
+    for (let i = 0; i < 60 && seen.size < 2; i++) { seen.add((await text()).match(/It is (\d+)/)[1]); await page.sleep(100); }
+    assert.ok(seen.size > 1, "a new reading comes in");
+    await shows("Marks: 1");
+  },
+  "wires-wire": async () => { await shows("Who are you?"); await field("Ada"); await shows("Hello, Ada!"); },
+  "wires-both_ways": async () => {
+    await click("with, page 1: 0 clicks");
+    await click("watch, page 1: 0 clicks");
+    await click("Next page");
+    await is("Next page with, page 2: 0 clicks watch, page 2: 1 clicks");
+  },
+  "wires-shy_counter": async () => {
+    await click("Clicked 0 times");
+    await click("Hide");
+    await is("Show");
+    await click("Show");
+    await shows("Clicked 1 times");
+  },
+  "wires-trip": async () => { await click("+"); await click("−", { nth: 1 }); await shows("0 bags for 4 days"); },
+  "wires-remote": async () => { await click("green"); await shows("You chose green."); await click("red"); await shows("You chose red."); },
+  "wires-guests": async () => {
+    await click("drinks: 0 clicks");
+    await click("The other way round");
+    assert.match(await text(), /Mary drinks: 0 clicks.*Grace drinks: 0 clicks.*Ada drinks: 1 clicks/);
+    await click("Mary leaves");
+    assert.equal(await count("li"), 2);
+    await shows("drinks: 1 clicks");
+  },
+  "signals-hellos": async () => {
+    await click("Say namaste", { nth: 1 });
+    await click("Start over");
+    await shows("Greeted with: ?, Namaste");
+    await click("Say hello");
+    await click("Start over");
+    await shows("Greeted with: Hello, ?");
+  },
+  "signals-title_on_top": async () => {
+    await click("Say namaste", { nth: 1 });
+    await click("Start over");
+    await click("Say hello");
+    await click("Start over");
+    await shows("Greeted with: Hello, Namaste");
+  },
+  "signals-ticker": async () => {
+    await click("Start the clock");
+    await click("+");
+    await click("+");
+    await shows("2");
+    await shows("3");
+  },
+  "signals-temperatures": async () => { await click("+"); await shows("21 °C is about 69 °F."); },
+  "signals-order": async () => { await click("+"); await click("Order"); await is("2 cups of tea, coming up."); },
+  "interop-stars": async () => {
+    await click("", { nth: 3 });
+    await shows("4 out of 5. Thank you!");
+    assert.equal(await page.eval(`document.querySelector("#${id} star-rating").textContent`), "★★★★☆");
+    await click("Take it back");
+    await shows("How was it?");
+  },
+  "questions-guest_book": async () => {
+    for (const name of ["Ada", "Grace", "Mary"]) { await field(name, { enter: true }); await shows(`Hello, ${name}.`); await click("Next"); }
+    await is("That was Ada, Grace and Mary.");
+  },
+  "questions-folders": async () => { await click("opera"); await shows("Opened: opera"); },
+  // Last: it loads the page again.
+  "questions-order": async () => {
+    await click("Coffee");
+    await shows("How much coffee?");
+    await page.eval("location.reload()").catch(() => {});
+    await page.sleep(300);
+    await until("the page to start again", `document.documentElement.dataset.ready === ""`);
+    await shows("How much coffee?");
+    await click("Large");
+    await shows("Large coffee, coming up.");
+    await click("Order again");
+    await shows("What would you like?");
+  },
+};
+
+let failed = 0;
+let ran = 0;
+const attempt = async (name, body) => {
+  if (!name.includes(only)) return;
+  ran++;
+  try { await body(); } catch (error) { failed++; console.log(`${browser}: ${name}: ${error.message}`); }
+};
+const shot = async (name) => { if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await page.screenshot(path.join(process.env.SHOTS, `${browser}-${name}.png`)); } };
+
+const shown = await page.eval(`[...document.querySelectorAll("[data-demo]")].map((e) => e.id.replace("demo-", ""))`);
+assert.deepEqual(shown.filter((name) => !tests[name]), [], "every demo has a test");
+for (const name of Object.keys(tests)) {
+  id = `demo-${name}`;
+  await attempt(name, tests[name]);
+}
+
+await attempt("links", async () => {
+  const links = await page.eval(`[...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"))`);
+  const missing = [];
+  for (const link of new Set(links)) {
+    if (/^https:/.test(link)) continue;
+    const [file, hash] = link.split("#");
+    if (hash && !file) { if (!await page.eval(`!!document.getElementById(${JSON.stringify(hash)})`)) missing.push(link); continue; }
+    const target = path.join(site, file === "./" ? "index.html" : file);
+    if (!fs.existsSync(target)) missing.push(link);
+    // The sections of the examples page are made from its list.
+    else if (hash && file === "examples.html" && !fs.readFileSync(path.join(site, "demos.js"), "utf8").includes(`["${hash}"`)) missing.push(link);
+  }
+  // The benchmark page is made separately.
+  const known = missing.filter((link) => link === "benchmark.html");
+  if (known.length) console.log(`${browser}: note: site/benchmark.html is not there yet`);
+  assert.deepEqual(missing.filter((link) => link !== "benchmark.html"), []);
+});
+await attempt("contents", async () => {
+  await page.click(`.toc a[href="#signals"]`);
+  await until("the chapter to scroll into view", `Math.abs(document.querySelector("#signals").getBoundingClientRect().top - 64) < 60`);
+  await until("the contents to follow", `document.querySelector(".toc [aria-current]")?.hash === "#signals"`);
+});
+await attempt("silent console", () => assert.deepEqual(page.errors, []));
+const WIDTH = `document.documentElement.scrollWidth - document.documentElement.clientWidth`;
+await attempt("width on a desktop", async () => assert.equal(await page.eval(WIDTH), 0));
+const views = async (name) => {
+  for (const [part, what] of [["top", "h1"], ["tour", "#event-handling"], ["wires", "#keys"], ["interop", "#components-made-elsewhere"], ["table", "#what-things-are-called"], ["demos", "#a-part-of-a-wire"], ["guests", "#demo-wires-guests"], ["stars", "#demo-interop-stars"], ["fetch", "#demo-effects-fetch"]]) {
+    await page.eval(`document.querySelector("${what}").scrollIntoView({ behavior: "instant" })`);
+    if (part === "top") await page.eval(`scrollTo({ top: 0, behavior: "instant" })`);
+    await page.sleep(150);
+    await shot(`${name}-${part}`);
+  }
+};
+await views("desktop");
+const dark = () => page.send?.("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+if (browser === "chromium") { await dark(); await views("desktop-dark"); }
+await page.close();
+
+await start({ width: 390, height: 844, touch: true });
+await attempt("width on a phone", async () => assert.equal(await page.eval(WIDTH), 0));
+await attempt("contents on a phone", async () => {
+  assert.equal(await page.eval(`document.querySelector(".toc details").open`), false);
+  await views("phone");
+  await page.eval(`scrollTo({ top: 0, behavior: "instant" })`);
+  await page.click(".toc summary");
+  await page.sleep(100);
+  await shot("phone-contents");
+  await page.click(`.toc a[href="#testing"]`);
+  assert.equal(await page.eval(`document.querySelector(".toc details").open`), false);
+  await until("the chapter to scroll into view", `Math.abs(document.querySelector("#testing").getBoundingClientRect().top - 64) < 80`);
+});
+if (browser === "chromium") { await dark(); await views("phone-dark"); }
+await attempt("silent console on a phone", () => assert.deepEqual(page.errors, []));
+await page.close();
+server.close();
+console.log(`${browser}: ${ran - failed} of ${ran} passed`);
+process.exit(failed ? 1 : 0);

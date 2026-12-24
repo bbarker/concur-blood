@@ -1,0 +1,279 @@
+/// The code of the notes on design: a form in the Elm way, taking widgets apart, and dashboards.
+namespace book.design
+
+// region: form
+/// Elm's model.
+struct Form { name: str = "", remember: bool = false }
+
+/// Elm's messages.
+enum Change { Name(str), Remember(bool), Submit }
+
+/// Elm's view.
+fn form_view(mut ui: concur.Ui, form: Form) -> Option<Change> {
+    ui.div { d =>
+        d.input { d =>
+            d.aria_label("Name")
+            d.value(form.name)
+            d.on_input { text => Change.Name(text.clone()) }
+        }
+        d.label { d =>
+            d.input { d =>
+                d.kind("checkbox")
+                d.checked(form.remember)
+                d.on_check { yes => .Remember(yes) }
+            }
+            d.text(" Remember me ")
+        }
+        d.button("Submit") { .Submit }
+    }
+}
+
+/// Elm's update, and the loop around it all. Finishes with the form that is submitted.
+fn form(mut ui: concur.Ui, move first: Form) -> Option<Form> {
+    ui.loop_state<Form, Form>(move first) { ui, now =>
+        .Some(match form_view(mut ui, now)? {
+            .Name(name) => .Next(Form { name: name.clone(), remember: now.remember }),
+            .Remember(remember) => .Next(Form { name: now.name.clone(), remember }),
+            .Submit => .Done(now.clone()),
+        })
+    }
+}
+// end
+
+fn describe(form: Form) -> str { "${form.name}${if form.remember { ", to be remembered" } else { "" }}" }
+
+fn one_form(mut ui: concur.Ui) -> Option<()> {
+    let done = form(mut ui, Form {})?
+    ui.text("Welcome, ${describe(done)}.")
+}
+
+pub fn form_demo(mut ui: concur.Ui) -> Option<()> { one_form(mut ui) }
+
+test "a form is filled in and submitted" {
+    let page = concur.Page.open(one_form)
+    page.input("input", "Ada")
+    page.check("[type=checkbox]", true)
+    page.click("Submit")
+    assert page.text() == "Welcome, Ada, to be remembered."
+}
+
+// region: tea
+enum Press { More, Less }
+
+fn elm_counter(mut ui: concur.Ui) -> Option<()> {
+    ui.tea(0i64, { ui, n =>
+        ui.div { d =>
+            d.button("-") { Press.Less }
+            d.text(" $n ")
+            d.button("+") { .More }
+        }
+    }, { n, move press => match press { .More => n += 1, .Less => n -= 1 } })
+}
+// end
+
+test "tea is view and update" {
+    let page = concur.Page.open(elm_counter)
+    page.click("+")
+    page.click("+")
+    page.click("-")
+    assert page.text() == "-  1  +"
+}
+
+// region: forms-in-turn
+/// One form after another.
+fn forms_in_turn(mut ui: concur.Ui, count: u64) -> Option<Vec<Form>> {
+    let done: Vec<Form> = []
+    for _ in 0..count { done.push(form(mut ui, Form {})?) }
+    .Some(done)
+}
+// end
+
+// region: forms-at-once
+/// All the forms at once. Each goes when it is submitted, and the last finishes the widget.
+fn forms_at_once(mut ui: concur.Ui, first: Vec<Form>) -> Option<Vec<Form>> {
+    ui.all(first) { ui, f => form(mut ui, f.clone()) }
+}
+// end
+
+fn two_forms(mut ui: concur.Ui) -> Option<()> {
+    let done = forms_at_once(mut ui, [Form {}, Form {}])?
+    ui.text("Welcome, ${describe(done[0])} and ${describe(done[1])}.")
+}
+
+pub fn forms_demo(mut ui: concur.Ui) -> Option<()> { two_forms(mut ui) }
+
+fn two_in_turn(mut ui: concur.Ui) -> Option<()> {
+    let done = forms_in_turn(mut ui, 2)?
+    ui.text("${describe(done[0])}, ${describe(done[1])}")
+}
+
+test "forms in turn, and at once" {
+    let page = concur.Page.open(two_in_turn)
+    for name in ["Ada", "Grace"] {
+        assert page.count("div") == 1
+        page.input("input", name)
+        page.click("Submit")
+    }
+    assert page.text() == "Ada, Grace"
+    let page = concur.Page.open(two_forms)
+    page.input_nth("[aria-label=Name]", 1, "Grace")
+    page.click_nth("Submit", 1)
+    page.input("input", "Ada")
+    page.click("Submit")
+    assert page.text() == "Welcome, Ada and Grace."
+}
+
+// region: in-one-piece
+fn greeter(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let word = ui.div { d =>
+            d.button("Say hello") { "Hello" }
+            d.button("Say namaste") { "Namaste" }
+        }?
+        ui.div { d =>
+            d.text("$word, sailor! ")
+            d.button("Start over") { () }
+        }
+    }
+}
+// end
+
+// region: in-parts
+fn choose_greeting(mut ui: concur.Ui) -> Option<str> {
+    ui.div { d =>
+        d.button("Say hello") { "Hello" }
+        d.button("Say namaste") { "Namaste" }
+    }
+}
+
+fn show_greeting(mut ui: concur.Ui, word: str) -> Option<()> {
+    ui.div { d =>
+        d.text("$word, sailor! ")
+        d.button("Start over") { () }
+    }
+}
+
+fn greeter_in_parts(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let word = choose_greeting(mut ui)?
+        show_greeting(mut ui, word)
+    }
+}
+// end
+
+// region: with-last
+fn greeter_with_last(mut ui: concur.Ui) -> Option<()> {
+    ui.forever("nobody yet") { ui, last =>
+        ui.div { d =>
+            d.p { d => d.text("Greeted before: $last") }
+            d.add { ui =>
+                let word = choose_greeting(mut ui)?
+                show_greeting(mut ui, word)?
+                .Some(word)
+            }
+        }
+    }
+}
+// end
+
+pub fn greeter_demo(mut ui: concur.Ui) -> Option<()> { greeter_with_last(mut ui) }
+
+fn it_greets(app: fn(mut concur.Ui) -> Option<()>) {
+    let page = concur.Page.open(app)
+    page.click("Say namaste")
+    assert page.text().contains("Namaste, sailor!")
+    page.click("Start over")
+    assert page.count("button") == 2
+}
+
+test "the parts do what the whole did" {
+    it_greets(greeter)
+    it_greets(greeter_in_parts)
+    it_greets(greeter_with_last)
+    let page = concur.Page.open(greeter_with_last)
+    page.click("Say hello")
+    assert page.text_of("p") == "Greeted before: nobody yet"
+    page.click("Start over")
+    assert page.text_of("p") == "Greeted before: Hello"
+}
+
+// region: dashboard
+/// Waits for the next measurement. A timer and a die stand in for a server here.
+fn next_reading(mut ui: concur.Ui) -> Option<u64> {
+    ui.delay(1500)?
+    .Some(15 + ui.random(10)?)
+}
+
+/// Never finishes: there is nothing here to finish with.
+fn dashboard(mut ui: concur.Ui, degrees: u64) -> Option<u64> {
+    ui.div { d =>
+        d.p { d => d.text("It is $degrees degrees in the engine room.") }
+        d.add(notes)
+    }
+}
+
+fn engine_room(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(20u64) { ui, degrees =>
+        ui.orr { d =>
+            d.add { ui => dashboard(mut ui, degrees) }
+            d.add(next_reading)
+        }
+    }
+}
+// end
+
+// region: notes
+/// A part of the dashboard with a state of its own.
+fn notes<A: std.Clone + std.Storable>(mut ui: concur.Ui) -> Option<A> {
+    ui.forever(0u64) { ui, marks =>
+        ui.div { d =>
+            d.text("Marks: $marks ")
+            d.button("Make a mark") { marks + 1 }
+        }
+    }
+}
+// end
+
+// region: dashboard-watch
+fn steady_engine_room(mut ui: concur.Ui) -> Option<()> {
+    ui.local(20u64) { ui, degrees =>
+        ui.orr { d =>
+            d.add { ui => ui.watch(degrees) { ui, now => dashboard(mut ui, now) } }
+            d.add { ui =>
+                ui.forever(()) { ui, _ =>
+                    let next = next_reading(mut ui)?
+                    ui.send(degrees, next)
+                }
+            }
+        }?
+        .None
+    }
+}
+// end
+
+pub fn dashboard_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Start measuring")?
+    engine_room(mut ui)
+}
+
+pub fn steady_dashboard_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Start measuring")?
+    steady_engine_room(mut ui)
+}
+
+/// Makes a mark, lets a reading come in, and looks at the marks.
+fn after_a_reading(app: fn(mut concur.Ui) -> Option<()>) -> str {
+    let page = concur.Page.open(app)
+    page.click("Make a mark")
+    assert page.text().contains("Marks: 1")
+    page.answer("delay", "")
+    page.answer("random", "3")
+    assert page.text_of("p") == "It is 18 degrees in the engine room."
+    assert page.waiting() == ["delay 1500"]
+    page.text_of("div div")
+}
+
+test "new data starts one dashboard over, and leaves the other's marks alone" {
+    assert after_a_reading(engine_room) == "Marks: 0 Make a mark"
+    assert after_a_reading(steady_engine_room) == "Marks: 1 Make a mark"
+}

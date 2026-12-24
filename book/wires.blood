@@ -1,0 +1,275 @@
+/// Shared state, remotes, lists with keys, and memos.
+namespace book.wires
+
+// region: wire
+fn name_tag(mut ui: concur.Ui) -> Option<()> {
+    ui.local("") { ui, name =>
+        ui.div { d =>
+            d.add { ui => name_field(mut ui, name) }
+            d.add { ui =>
+                ui.with(name) { ui, now =>
+                    let line = if now == "" { "Who are you?" } else { "Hello, $now!" }
+                    ui.p { d => d.text(line) }
+                }
+            }
+        }
+    }
+}
+
+fn name_field(mut ui: concur.Ui, name: concur.Wire<str>) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        let typed = ui.input { d =>
+            d.placeholder("Your name")
+            d.on_input { text => text.clone() }
+        }?
+        ui.send(name, typed)
+    }
+}
+// end
+
+pub fn wire_demo(mut ui: concur.Ui) -> Option<()> { name_tag(mut ui) }
+
+test "the greeting follows the field" {
+    let page = concur.Page.open(name_tag)
+    assert page.text_of("p") == "Who are you?"
+    page.input("input", "Ada")
+    assert page.text_of("p") == "Hello, Ada!"
+}
+
+// region: with-or-watch
+/// A button that counts its clicks, for as long as nobody starts it over.
+fn clicks(mut ui: concur.Ui, label: str) -> Option<()> {
+    ui.forever(0u64) { ui, n =>
+        ui.div { d => d.button("$label: $n clicks") { n + 1 } }
+    }
+}
+
+fn both_ways(mut ui: concur.Ui) -> Option<()> {
+    ui.local(1u64) { ui, page =>
+        ui.div { d =>
+            d.add { ui =>
+                ui.forever(()) { ui, _ =>
+                    ui.button("Next page")?
+                    ui.update(page) { n => n += 1 }
+                }
+            }
+            d.add { ui => ui.with(page) { ui, n => clicks(mut ui, "with, page $n") } }
+            d.add { ui => ui.watch(page) { ui, n => clicks(mut ui, "watch, page $n") } }
+        }
+    }
+}
+// end
+
+pub fn both_ways_demo(mut ui: concur.Ui) -> Option<()> { both_ways(mut ui) }
+
+test "with starts over, watch does not" {
+    let page = concur.Page.open(both_ways)
+    page.click("with, page 1: 0 clicks")
+    page.click("watch, page 1: 0 clicks")
+    page.click("Next page")
+    assert page.text() == "Next page with, page 2: 0 clicks watch, page 2: 1 clicks"
+}
+
+// region: internalise
+fn shy_counter(mut ui: concur.Ui) -> Option<()> {
+    ui.local(0i64) { ui, count =>
+        ui.forever(true) { ui, shown =>
+            ui.div { d =>
+                d.button(if shown { "Hide" } else { "Show" }) { !shown }
+                if shown { d.add { ui => ui.internalise(count, counter) } }
+            }
+        }
+    }
+}
+
+fn counter(mut ui: concur.Ui, count: i64) -> Option<i64> {
+    ui.div { d => d.button("Clicked $count times") { count + 1 } }
+}
+// end
+
+pub fn shy_counter_demo(mut ui: concur.Ui) -> Option<()> { shy_counter(mut ui) }
+
+test "the count is kept while the counter is away" {
+    let page = concur.Page.open(shy_counter)
+    page.click("Clicked 0 times")
+    page.click("Clicked 1 times")
+    page.click("Hide")
+    assert page.text() == "Show"
+    page.click("Show")
+    assert page.text() == "Hide Clicked 2 times"
+}
+
+// region: focus
+struct Trip { days: i64 = 3, bags: i64 = 1 }
+
+fn trip(mut ui: concur.Ui) -> Option<()> {
+    ui.local(Trip {}) { ui, trip =>
+        ui.div { d =>
+            d.add { ui =>
+                ui.focus(trip, { t => t.days }, { t, n => t.days = n }) { ui, days =>
+                    amount(mut ui, "Days", days)
+                }
+            }
+            d.add { ui =>
+                ui.focus(trip, { t => t.bags }, { t, n => t.bags = n }) { ui, bags =>
+                    amount(mut ui, "Bags", bags)
+                }
+            }
+            d.add { ui =>
+                ui.with(trip) { ui, t =>
+                    ui.p { d => d.text("${t.bags} bags for ${t.days} days") }
+                }
+            }
+        }
+    }
+}
+
+/// Knows nothing about trips: all it is given is a wire to a number.
+fn amount(mut ui: concur.Ui, label: str, wire: concur.Wire<i64>) -> Option<()> {
+    ui.internalise(wire) { ui, n =>
+        ui.div { d =>
+            d.text("$label ")
+            d.button("−") { n - 1 }
+            d.text(" $n ")
+            d.button("+") { n + 1 }
+        }
+    }
+}
+// end
+
+pub fn trip_demo(mut ui: concur.Ui) -> Option<()> { trip(mut ui) }
+
+test "each part changes its own field" {
+    let page = concur.Page.open(trip)
+    page.click_nth("+", 0)
+    page.click_nth("+", 1)
+    page.click_nth("+", 1)
+    assert page.text_of("p") == "3 bags for 4 days"
+}
+
+// region: remote
+fn far_away(mut ui: concur.Ui) -> Option<()> {
+    ui.remote { ui, choice: concur.Remote<str> =>
+        ui.div { d =>
+            d.div { d =>
+                d.class("bar")
+                d.add { ui =>
+                    ui.forever(()) { ui, _ => ui.render(choice, colour_buttons) }
+                }
+            }
+            d.add { ui =>
+                ui.forever("no colour") { ui, last =>
+                    ui.p { d =>
+                        d.text("You chose $last.")
+                        d.add { ui => ui.yielded(choice) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn colour_buttons(mut ui: concur.Ui) -> Option<str> {
+    ui.orr { d => for c in ["red", "green", "blue"] { d.button(c) { c.clone() } } }
+}
+// end
+
+pub fn remote_demo(mut ui: concur.Ui) -> Option<()> { far_away(mut ui) }
+
+test "a click up there shows down here" {
+    let page = concur.Page.open(far_away)
+    page.click("green")
+    assert page.text_of("p") == "You chose green."
+    page.click("blue")
+    assert page.text_of("p") == "You chose blue."
+}
+
+// region: keys
+@derive(Hash)
+struct Guest { id: u64, name: str }
+
+fn guests(mut ui: concur.Ui) -> Option<()> {
+    let first: Vec<Guest> = [
+        Guest { id: 1, name: "Ada" }
+        Guest { id: 2, name: "Grace" }
+        Guest { id: 3, name: "Mary" }
+    ]
+    ui.local(move first) { ui, list =>
+        ui.div { d =>
+            d.add { ui =>
+                ui.forever(()) { ui, _ =>
+                    ui.button("The other way round")?
+                    ui.update(list) { l => l.reverse() }
+                }
+            }
+            d.add { ui =>
+                ui.watch(list) { ui, now =>
+                    ui.ul { d =>
+                        for g in now { d.add_keyed(g.id) { ui => guest(mut ui, g, list) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How many drinks a guest had is known here and nowhere else.
+fn guest(mut ui: concur.Ui, g: Guest, list: concur.Wire<Vec<Guest>>) -> Option<()> {
+    ui.li { d =>
+        d.text("${g.name} ")
+        d.add { ui => clicks(mut ui, "drinks") }
+        d.add { ui =>
+            ui.forever(()) { ui, _ =>
+                ui.button("${g.name} leaves")?
+                ui.update(list) { l => goodbye(mut l, g.id) }
+            }
+        }
+    }
+}
+
+fn goodbye(mut list: Vec<Guest>, id: u64) { list.retain { g => g.id != id } }
+// end
+
+pub fn guests_demo(mut ui: concur.Ui) -> Option<()> { guests(mut ui) }
+
+test "a guest keeps the count when the list changes" {
+    let page = concur.Page.open(guests)
+    page.click_nth("drinks: 0 clicks", 0)
+    page.click("The other way round")
+    assert page.text() == "The other way round Mary  drinks: 0 clicks Mary leaves Grace  drinks: 0 clicks Grace leaves Ada  drinks: 1 clicks Ada leaves"
+    page.click("Mary leaves")
+    assert page.count("li") == 2
+    assert page.text().contains("Ada  drinks: 1 clicks")
+}
+
+// region: memo
+fn register(mut ui: concur.Ui, people: Vec<Guest>, chosen: u64) -> Option<u64> {
+    ui.ul { d =>
+        for p in people {
+            let is_chosen = p.id == chosen
+            d.memo2("person", p.id, p, is_chosen) { d =>
+                d.li { d =>
+                    if is_chosen { d.class("chosen") }
+                    d.on_click() { p.id }
+                    d.text(p.name)
+                }
+            }
+        }
+    }
+}
+// end
+
+fn choosing(mut ui: concur.Ui) -> Option<()> {
+    let people: Vec<Guest> = []
+    for i in 1..=50u64 { people.push(Guest { id: i, name: "Guest $i" }) }
+    ui.forever(0u64) { ui, chosen => register(mut ui, people, chosen) }
+}
+
+test "memo rows are drawn again when what they see changes" {
+    let page = concur.Page.open(choosing)
+    page.click("Guest 7")
+    assert page.text_of(".chosen") == "Guest 7"
+    page.click("Guest 9")
+    assert page.text_of(".chosen") == "Guest 9"
+    assert page.count(".chosen") == 1
+}
