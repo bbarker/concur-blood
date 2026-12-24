@@ -1,4 +1,4 @@
 build/
-site/
+/site/
 .blood/
 node_modules/
