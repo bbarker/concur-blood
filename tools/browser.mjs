@@ -136,7 +136,7 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
     };
   }
   /// Finds an element by selector, or by `text=...` for the innermost element with that text.
-  const locate = (what, nth) => `(() => {
+  const locate = (what, nth) => `(async () => {
     const what = ${JSON.stringify(what)};
     const all = what.startsWith("text=")
       ? [...document.querySelectorAll("body *")].filter((e) => e.textContent.trim() === what.slice(5) && ![...e.children].some((c) => c.textContent.trim() === what.slice(5)))
@@ -144,19 +144,19 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
     const e = all[${nth}];
     if (!e) return null;
     e.scrollIntoView({ block: "center", behavior: "instant" });
-    const r = e.getBoundingClientRect();
-    return [r.x + r.width / 2, r.y + r.height / 2];
+    // An arrow key may still be scrolling the page: wait until the element stands still.
+    let was;
+    for (let still = 0, i = 0; still < 5 && i < 200; i++) {
+      const r = e.getBoundingClientRect();
+      const now = [r.x + r.width / 2, r.y + r.height / 2];
+      still = was && was[0] === now[0] && was[1] === now[1] ? still + 1 : 0;
+      was = now;
+      await new Promise(requestAnimationFrame);
+    }
+    return was;
   })()`;
   const click = async (what, { nth = 0, count = 1 } = {}) => {
-    // An arrow key may still be scrolling the page, so wait until the element stands still.
-    let at = await page.eval(locate(what, nth));
-    for (let i = 0; at && i < 50; i++) {
-      await sleep(16);
-      const next = await page.eval(locate(what, nth));
-      const still = next && next[0] === at[0] && next[1] === at[1];
-      at = next;
-      if (still) break;
-    }
+    const at = await page.eval(locate(what, nth));
     if (!at) throw new Error(`nothing fits ${what}`);
     await page.mouse(at[0], at[1], count);
     await sleep(30);
