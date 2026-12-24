@@ -1,0 +1,36 @@
+namespace concur
+
+fn hello<A: std.Clone + std.Storable>(mut ui: Ui) -> Option<A> {
+    let greeting = ui.orr { d =>
+        d.button("Say Hello") { "Hello" }
+        d.button("Say Namaste") { "Namaste" }
+    }?
+    ui.text("$greeting Sailor!")
+}
+
+fn hello_app(mut ui: Ui) -> Option<()> { hello(mut ui) }
+
+test "a step replaces the one before it" {
+    let page = Page.open(hello_app)
+    assert page.html() == "<button>Say Hello</button><button>Say Namaste</button>"
+    page.click("Say Namaste")
+    assert page.text() == "Namaste Sailor!"
+}
+
+fn counter(mut ui: Ui, count: i64) -> Option<i64> {
+    ui.div { d =>
+        d.p { d => d.text("State: $count") }
+        d.button("Increment") { count + 1 }
+        d.button("Decrement") { count - 1 }
+    }
+}
+
+fn counter_app(mut ui: Ui) -> Option<()> { ui.forever(0) { ui, n => counter(mut ui, n) } }
+
+test "a loop hands its result to the next round" {
+    let page = Page.open(counter_app)
+    page.click("Increment")
+    page.click("Increment")
+    page.click("Decrement")
+    assert page.text_of("p") == "State: 1"
+}

@@ -1,0 +1,393 @@
+namespace concur
+
+/// The inside of an element. `Node` composes widgets **in space**: its children are shown side by
+/// side, and the first one to finish with an `A` finishes the element.
+///
+/// Say what the element is like first (attributes, then handlers), and then what is in it.
+///
+/// ```blood
+/// fn counter(mut ui: Ui, count: i64) -> Option<i64> {
+///     ui.div { d =>
+///         d.p { d => d.text("Count: $count") }
+///         d.button("Add one") { count + 1 }
+///         d.button("Reset") { 0 }
+///     }
+/// }
+/// ```
+pub struct Node<A> {
+    priv ui: Ui
+    priv won: Option<A>
+}
+
+// ---- Writing the frame -----------------------------------------------------------------------
+
+/// Marks where the open element's children start, if this is the first.
+@inline(always)
+fn Ui.child(mut ui: Ui) {
+    if ui.open != NOWHERE && std.bytes.load_u32_le(ui.out, ui.open + 8) == 0 {
+        ui.out.put_u32_le(ui.open + 8, (ui.out.len() - ui.open).to_u32())
+    }
+}
+
+/// Opens an element and returns the one it is in.
+@inline
+fn Ui.begin(mut ui: Ui, tag: u64, flags: u64) -> u64 {
+    ui.child()
+    let up = ui.open
+    ui.open = ui.out.len()
+    if ui.keyed {
+        ui.out.push_u64_le(K_ELEMENT.to_u64() | (flags | F_KEYED.to_u64()) << 8 | tag << 16)
+        ui.out.push_u32_le(0)
+        ui.out.push_u64_le(ui.key)
+        ui.keyed = false
+    } else {
+        ui.out.push_u64_le(K_ELEMENT.to_u64() | flags << 8 | tag << 16)
+        ui.out.push_u32_le(0)
+    }
+    up
+}
+
+/// Closes the open element and goes back to `up`.
+@inline
+fn Ui.end(mut ui: Ui, up: u64) {
+    let size = (ui.out.len() - ui.open).to_u32()
+    ui.out.put_u32_le(ui.open + 4, size)
+    if std.bytes.load_u32_le(ui.out, ui.open + 8) == 0 { ui.out.put_u32_le(ui.open + 8, size) }
+    if up != NOWHERE {
+        // What an element's children have, the element has.
+        let has = ui.out.byte(ui.open + 1) & (F_SCOPED | F_LIVE)
+        if has != 0 { ui.out.set(up + 1, ui.out.byte(up + 1) | has) }
+    }
+    ui.open = up
+}
+
+@inline
+fn Ui.leaf(mut ui: Ui, kind: u8, flags: u8, name: u64, value: str) {
+    ui.out.push_u64_le(kind.to_u64() | flags.to_u64() << 8 | name << 16 | (value.len() + 8) << 32)
+    ui.out.push_str(value)
+}
+
+@inline
+fn Ui.put_text(mut ui: Ui, text: str) {
+    ui.child()
+    ui.leaf(K_TEXT, 0, 0, text)
+}
+
+/// An attribute, property or handler can go here: the open element has no children yet.
+@inline(always)
+fn Ui.before_children(ui: Ui) {
+    attributes_and_handlers_go_before_children(ui.open != NOWHERE && std.bytes.load_u32_le(ui.out, ui.open + 8) == 0)
+}
+
+@inline
+fn Ui.put_attr(mut ui: Ui, name: u64, value: str) {
+    ui.before_children()
+    ui.leaf(K_ATTR, 0, name, value)
+}
+
+@inline
+fn Ui.put_prop(mut ui: Ui, name: u64, value: str) {
+    ui.before_children()
+    ui.leaf(K_PROP, 0, name, value)
+    ui.out.set(ui.open + 1, ui.out.byte(ui.open + 1) | F_LIVE)
+}
+
+/// Writes a handler, unless a sibling already `won`, and says whether this event is for it.
+@inline
+fn Ui.fires(mut ui: Ui, won: bool, event: u64, flags: u64) -> bool {
+    if won { return false }
+    ui.before_children()
+    if event >= ui.heard.len() || !ui.heard[event] { ui.listen(event) }
+    let at = ui.out.len()
+    ui.out.push_u64_le(K_HANDLER.to_u64() | flags << 8 | event << 16 | 8 << 32)
+    if at != ui.hit || ui.hit_row != NOWHERE { return false }
+    ui.hit = NOWHERE
+    true
+}
+
+@cold
+fn Ui.listen(mut ui: Ui, event: u64) {
+    while ui.heard.len() <= event { ui.heard.push(false) }
+    ui.heard[event] = true
+    let name = ui.names.keys_view()[event].clone()
+    ui.calls.push(.Listen { id: event, name: move name })
+}
+
+/// In the pass that looks for a handler, an element that ends before it only has to be copied.
+@inline
+fn Ui.skips(mut ui: Ui, tag: u64) -> bool {
+    if ui.hit == NOWHERE || ui.in_row { return false }
+    let at = ui.out.len()
+    if at + 12 > ui.was.len() || rec_kind(ui.was, at) != K_ELEMENT { return false }
+    if rec_name(ui.was, at) != tag || rec_flags(ui.was, at) & F_SCOPED != 0 { return false }
+    let end = at + rec_size(ui.was, at)
+    if end > (if ui.hit_row == NOWHERE { ui.hit } else { ui.hit_row }) { return false }
+    ui.child()
+    ui.out.push_bytes(ui.was.view_range(at, end))
+    ui.keyed = false
+    true
+}
+
+/// The number that stands for a tag, attribute or event name.
+fn Ui.name(mut ui: Ui, name: str) -> u64 {
+    if ui.names.lookup_str(name) is .Some(id) { return id }
+    let id = ui.names.len()
+    ui.names.insert(name.clone(), id)
+    ui.fresh_names.push(name.clone())
+    id
+}
+
+// ---- Elements --------------------------------------------------------------------------------
+
+fn Ui.inside<A: std.Clone + std.Storable>(mut ui: Ui, tag: u64, flags: u64, body: (mut Node<A>) -> ()) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = if tag == NOWHERE { ui.open } else { ui.begin(tag, flags) }
+    let n: Node<A> = Node { ui: std.mem.replace(mut ui, Ui.hollow()), won: .None }
+    body(mut n)
+    let Node { ui: back, won } = move n
+    ui = move back
+    if tag != NOWHERE { ui.end(up) }
+    ui.after(from, move won)
+}
+
+fn Ui.element<A: std.Clone + std.Storable>(mut ui: Ui, tag: u64, body: (mut Node<A>) -> ()) -> Option<A> {
+    ui.inside(tag, 0, body)
+}
+
+@inline
+fn Node.element<A>(mut n: Node<A>, tag: u64, body: (mut Node<A>) -> ()) {
+    if n.won.is_some() || n.ui.skips(tag) { return }
+    let up = n.ui.begin(tag, 0)
+    body(mut n)
+    n.ui.end(up)
+}
+
+/// Shows widgets side by side, with no element around them. The first to finish wins.
+///
+/// This is Concur's `orr`, or `<|>`.
+pub fn Ui.orr<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> {
+    ui.inside(NOWHERE, 0, body)
+}
+
+/// Any element, by tag name. Write `svg:` before the name of an SVG element.
+pub fn Ui.el<A: std.Clone + std.Storable>(mut ui: Ui, tag: str, body: (mut Node<A>) -> ()) -> Option<A> {
+    let name = ui.name(tag)
+    ui.element(name, body)
+}
+
+/// Any element, by tag name. Write `svg:` before the name of an SVG element.
+pub fn Node.el<A>(mut n: Node<A>, tag: str, body: (mut Node<A>) -> ()) {
+    let name = n.ui.name(tag)
+    n.element(name, body)
+}
+
+/// A custom element that looks after its own children: the page leaves its insides alone.
+pub fn Node.opaque<A>(mut n: Node<A>, tag: str, body: (mut Node<A>) -> ()) {
+    if n.won.is_some() { return }
+    let name = n.ui.name(tag)
+    let up = n.ui.begin(name, F_OPAQUE.to_u64())
+    body(mut n)
+    n.ui.end(up)
+}
+
+/// Text. As a step, it is shown for as long as the widget is.
+pub fn Ui.text<A: std.Clone + std.Storable>(mut ui: Ui, text: str) -> Option<A> {
+    ui.orr { d => d.text(text) }
+}
+
+/// Text.
+pub fn Node.text<A>(mut n: Node<A>, text: str) { if n.won.is_none() { n.ui.put_text(text) } }
+
+/// A whole number, as text.
+pub fn Node.int<A>(mut n: Node<A>, value: i64) {
+    if n.won.is_some() { return }
+    n.ui.child()
+    let at = n.ui.out.len()
+    n.ui.out.push_u64_le(K_TEXT.to_u64())
+    n.ui.out.push_i64(value)
+    n.ui.out.put_u32_le(at + 4, (n.ui.out.len() - at).to_u32())
+}
+
+/// Puts a widget with steps of its own here.
+///
+/// ```blood
+/// d.add { mut ui => .Some(Act.Rename(name_input(mut ui)?)) }
+/// ```
+pub fn Node.add<A>(mut n: Node<A>, widget: (mut Ui) -> Option<A>) {
+    if n.won.is_some() { return }
+    let up = n.ui.enter(n.ui.scopes[n.ui.scope].seen)
+    n.won = widget(mut n.ui)
+    n.ui.leave(up)
+}
+
+/// Gives the element in `body` a key. Among its siblings it is then known by that key: when the
+/// list is reordered, the element moves along with everything in it.
+///
+/// ```blood
+/// for row in rows { d.keyed(row.id) { d => d.li { d => d.text(row.title) } } }
+/// ```
+pub fn Node.keyed<A>(mut n: Node<A>, key: u64, body: (mut Node<A>) -> ()) {
+    if n.won.is_some() { return }
+    n.ui.key = key
+    n.ui.keyed = true
+    body(mut n)
+    n.ui.keyed = false
+}
+
+/// [[Node.keyed]] for long lists. While what it `sees` stays equal, the element is copied from the
+/// page as it is and `body` does not run.
+///
+/// `view_name` names the view: what is shown must depend on nothing but that name, the key and
+/// `sees`. Use [[Node.memo2]] when the view looks at two things.
+///
+/// ```blood
+/// for row in rows { d.memo("row", row.id, row) { d => row_view(mut d, row) } }
+/// ```
+pub fn Node.memo<A, T: std.Hash>(mut n: Node<A>, view_name: str, key: u64, sees: T, body: (mut Node<A>) -> ()) {
+    if n.won.is_some() { return }
+    n.stamped(view_name, key, sees.hash(), body)
+}
+
+/// [[Node.memo]] for a view that looks at two things, such as a row and whether it is chosen.
+pub fn Node.memo2<A, T: std.Hash, U: std.Hash>(mut n: Node<A>, view_name: str, key: u64, sees: T, and: U, body: (mut Node<A>) -> ()) {
+    if n.won.is_some() { return }
+    n.stamped(view_name, key, mix(sees.hash(), and.hash()), body)
+}
+
+/// One hash from two. Every bit of either one matters to every bit of it.
+@inline
+fn mix(a: u64, b: u64) -> u64 { std.hash.wymix(a ^ 0x2D35_8DCC_AA6C_78A5, b ^ 0x8BB8_4B93_962E_ACC9) }
+
+fn Node.stamped<A>(mut n: Node<A>, view_name: str, key: u64, sees: u64, body: (mut Node<A>) -> ()) {
+    // A row in a row is written out like any other element.
+    if n.ui.in_row { return n.keyed(key, body) }
+    if n.ui.view_name != view_name {
+        n.ui.view_name = view_name.clone()
+        n.ui.view_hash = std.hash.wyhash(view_name, 0)
+    }
+    let name = n.ui.view_hash
+    let stamp = mix(name, sees)
+    let old = n.ui.find_row(name, key)
+    let at = n.ui.out.len()
+    let wanted = n.ui.hit_row == at
+    if old != NOWHERE && !wanted && row_stamp(n.ui.was, old) == stamp {
+        n.ui.child()
+        n.ui.used[row_slot(n.ui.was, old)] = n.ui.pass
+        n.ui.out.push_bytes(n.ui.was.view_range(old, old + ROW_SIZE))
+        return
+    }
+    n.ui.child()
+    if wanted {
+        // The handler is in here, at the same place as it was when the row was written.
+        n.ui.hit += at
+        n.ui.hit_row = NOWHERE
+    }
+    n.ui.key = key
+    n.ui.keyed = true
+    n.ui.in_row = true
+    body(mut n)
+    n.ui.in_row = false
+    n.ui.keyed = false
+    if n.won.is_none() { n.ui.keep_row(at, key, stamp) }
+}
+
+/// Moves the element at `at`, the last in the frame, to a slot, and leaves a row in its place. An
+/// element with state inside stays: it has to be walked through every time.
+fn Ui.keep_row(mut ui: Ui, at: u64, key: u64, stamp: u64) {
+    if at == ui.out.len() || rec_kind(ui.out, at) != K_ELEMENT || rec_flags(ui.out, at) & F_SCOPED != 0 { return }
+    let slot = ui.free_rows.pop() ?? ui.rows.len()
+    if slot == ui.rows.len() {
+        ui.rows.push(std.bytes.Bytes.with_capacity(ui.out.len() - at))
+        ui.used.push(0)
+    }
+    ui.used[slot] = ui.pass
+    ui.rows[slot].push_bytes(ui.out.view_range(at, ui.out.len()))
+    let tag = rec_name(ui.out, at)
+    let flags = rec_flags(ui.out, at) & F_LIVE
+    ui.out.truncate(at)
+    ui.out.push_u64_le(K_ROW.to_u64() | flags.to_u64() << 8 | tag << 16 | ROW_SIZE << 32)
+    ui.out.push_u64_le(key)
+    ui.out.push_u64_le(stamp)
+    ui.out.push_u64_le(slot)
+}
+
+/// Finds the row with this key in the frame on screen, if it is where a list that changed only a
+/// little would have it.
+@inline
+fn Ui.find_row(mut ui: Ui, name: u64, key: u64) -> u64 {
+    if ui.run_in != ui.open || ui.open == NOWHERE { ui.start_run(name) }
+    let at = ui.run_at
+    if at >= ui.was.len() || rec_kind(ui.was, at) != K_ROW { return NOWHERE }
+    if row_key(ui.was, at) != key {
+        // Perhaps the one that was here is gone.
+        at += ROW_SIZE
+        if at >= ui.was.len() || rec_kind(ui.was, at) != K_ROW || row_key(ui.was, at) != key { return NOWHERE }
+    }
+    ui.run_at = at + ROW_SIZE
+    at
+}
+
+/// Begins a run of rows, and finds the run of the same view that has not been matched yet.
+fn Ui.start_run(mut ui: Ui, name: u64) {
+    let nth: u64 = 0
+    for run in ui.runs { if run.view_of == name { nth += 1 } }
+    ui.run_at = NOWHERE
+    for run in ui.old_runs {
+        if run.view_of != name { continue }
+        if nth == 0 {
+            ui.run_at = run.at
+            break
+        }
+        nth -= 1
+    }
+    ui.run_in = ui.open
+    ui.runs.push(Run { view_of: name, at: ui.out.len() })
+}
+
+/// [[Node.keyed]] with steps of its own: a list item that keeps its state when the list changes.
+pub fn Node.add_keyed<A>(mut n: Node<A>, key: u64, widget: (mut Ui) -> Option<A>) {
+    if n.won.is_some() { return }
+    n.ui.key = key
+    n.ui.keyed = true
+    // The top bit keeps keys apart from places.
+    let up = n.ui.enter(key | 1 << 63)
+    n.won = widget(mut n.ui)
+    n.ui.leave(up)
+    n.ui.keyed = false
+}
+
+/// Finishes with `value` here and now.
+pub fn Node.finish<A>(mut n: Node<A>, move value: A) { if n.won.is_none() { n.won = .Some(move value) } }
+
+// ---- Attributes and properties ---------------------------------------------------------------
+
+@inline
+fn Node.put_attr<A>(mut n: Node<A>, name: u64, value: str) { if n.won.is_none() { n.ui.put_attr(name, value) } }
+
+/// Any attribute, by name.
+pub fn Node.attr<A>(mut n: Node<A>, name: str, value: str) {
+    let id = n.ui.name(name)
+    n.put_attr(id, value)
+}
+
+/// An attribute that is there or not, such as `disabled`.
+pub fn Node.flag<A>(mut n: Node<A>, name: str, yes: bool) { if yes { n.attr(name, "") } }
+
+/// Any property of the DOM object, by name. The page keeps it at this value.
+pub fn Node.prop<A>(mut n: Node<A>, name: str, value: str) {
+    let id = n.ui.name(name)
+    if n.won.is_none() { n.ui.put_prop(id, value) }
+}
+
+/// What a field contains. It stays that way until the widget shows something else, whatever is
+/// typed; use `attr("value", ..)` for a first value that typing replaces.
+pub fn Node.value<A>(mut n: Node<A>, value: str) { if n.won.is_none() { n.ui.put_prop(P_VALUE, value) } }
+
+/// Whether a checkbox is ticked.
+pub fn Node.checked<A>(mut n: Node<A>, yes: bool) {
+    if n.won.is_none() { n.ui.put_prop(P_CHECKED, if yes { "1" } else { "" }) }
+}
+
+/// The number that stands for an event's name in [[Ui.handlers]].
+pub fn Ui.event_id(mut ui: Ui, name: str) -> u64 { ui.name(name) }

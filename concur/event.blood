@@ -1,0 +1,73 @@
+namespace concur
+
+/// What the browser said about an event.
+pub struct Event {
+    /// The value of the field it happened in, or the detail of a custom event.
+    value: str
+    /// The key, as the browser names it: `"a"`, `"Enter"`, `"ArrowLeft"`.
+    key: str
+    /// Whether the checkbox it happened in is ticked.
+    checked: bool
+    ctrl: bool
+    shift: bool
+    alt: bool
+    meta: bool
+    /// The mouse button: 0 is the main one.
+    button: i64
+    /// Where the pointer was, in pixels from the top left of the element.
+    x: f64
+    y: f64
+}
+
+/// No event.
+pub fn Event.none() -> Event {
+    Event { value: "", key: "", checked: false, ctrl: false, shift: false, alt: false, meta: false, button: 0, x: 0.0, y: 0.0 }
+}
+
+/// Finishes when `event` happens and `value` makes something of it. When `value` returns `.None`,
+/// the event goes on to the elements around this one.
+///
+/// ```blood
+/// d.on("mousemove") { e => if e.shift { .Some((e.x, e.y)) } else { .None } }
+/// ```
+pub fn Node.on<A>(mut n: Node<A>, event: str, value: Event -> Option<A>) {
+    let name = n.ui.name(event)
+    n.on_event(name, 0, value)
+}
+
+/// [[Node.on]], and the browser does not react to the event itself.
+pub fn Node.on_only<A>(mut n: Node<A>, event: str, value: Event -> Option<A>) {
+    let name = n.ui.name(event)
+    n.on_event(name, F_PREVENT, value)
+}
+
+fn Node.on_event<A>(mut n: Node<A>, event: u64, flags: u64, value: Event -> Option<A>) {
+    if !n.ui.fires(n.won.is_some(), event, flags) { return }
+    n.won = value(n.ui.event)
+    n.ui.declined = n.won.is_none()
+}
+
+/// Finishes when the field's contents change, with what it now contains.
+pub fn Node.on_input<A>(mut n: Node<A>, value: str -> A) {
+    n.on_event(E_INPUT, 0) { e => .Some(value(e.value)) }
+}
+
+/// Finishes when a changed field is left, or another option is picked, with the new value.
+pub fn Node.on_change<A>(mut n: Node<A>, value: str -> A) {
+    n.on_event(E_CHANGE, 0) { e => .Some(value(e.value)) }
+}
+
+/// Finishes when a checkbox is ticked or cleared, with whether it is now ticked.
+pub fn Node.on_check<A>(mut n: Node<A>, value: bool -> A) {
+    n.on_event(E_CHANGE, 0) { e => .Some(value(e.checked)) }
+}
+
+/// Finishes when Enter is pressed in the field, with what it contains.
+pub fn Node.on_enter<A>(mut n: Node<A>, value: str -> A) {
+    n.on_event(E_KEYDOWN, 0) { e => if e.key == "Enter" { .Some(value(e.value)) } else { .None } }
+}
+
+/// Finishes when this key is pressed.
+pub fn Node.on_key<A>(mut n: Node<A>, key: str, value: () -> A) {
+    n.on_event(E_KEYDOWN, 0) { e => if e.key == key { .Some(value()) } else { .None } }
+}

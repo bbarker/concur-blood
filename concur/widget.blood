@@ -1,0 +1,247 @@
+namespace concur
+
+// Ways to put widgets together, and to reach the world outside.
+
+/// What a loop does after each round.
+pub enum Loop<S, A> {
+    /// Go round again with this state.
+    Next(S)
+    /// Finish with this result.
+    Done(A)
+}
+
+fn a_loop_must_wait_for_something(waits: bool) requires waits {}
+
+/// Runs `body` with `init`, then again with whatever state it returns, until it is `.Done`.
+///
+/// Each round starts afresh, so a loop can run for ever without piling anything up.
+pub fn Ui.loop_state<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: S, body: (mut Ui, S) -> Option<Loop<S, A>>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let scope = ui.scope
+    if ui.scopes[scope].cell == EMPTY { ui.scopes[scope].cell = ui.put(move init) }
+    let cell = ui.scopes[scope].cell
+    let state: S = ui.borrow(cell)
+    let rounds: u64 = 0
+    let result: Option<A> = loop {
+        match move body(mut ui, state) {
+            .None => break .None,
+            .Some(.Done(a)) => break .Some(move a),
+            .Some(.Next(next)) => {
+                state = move next
+                ui.rewind(from)
+                ui.wipe(scope)
+            }
+        }
+        rounds += 1
+        a_loop_must_wait_for_something(rounds < 100_000_000)
+    }
+    ui.give_back(cell, move state)
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
+/// Runs `body` over and over, each time with what it returned the time before.
+///
+/// ```blood
+/// ui.forever(0) { ui, count => counter(mut ui, count) }
+/// ```
+pub fn Ui.forever<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: S, body: (mut Ui, S) -> Option<S>,
+) -> Option<A> {
+    ui.loop_state(move init) { ui, state => .Some(.Next(body(mut ui, state)?)) }
+}
+
+/// The Elm architecture: shows `view` of a state, and lets `update` change the state in place for
+/// each message the view finishes with.
+pub fn Ui.tea<S: std.Clone + std.Storable, M, A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: S, view_of: (mut Ui, S) -> Option<M>, update: (mut S, move M) -> (),
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let scope = ui.scope
+    if ui.scopes[scope].cell == EMPTY { ui.scopes[scope].cell = ui.put(move init) }
+    let cell = ui.scopes[scope].cell
+    let state: S = ui.borrow(cell)
+    while view_of(mut ui, state) is .Some(message) {
+        update(mut state, message)
+        ui.rewind(from)
+        ui.wipe(scope)
+    }
+    ui.give_back(cell, move state)
+    ui.leave(up)
+    ui.after(from, .None)
+}
+
+/// Repeats a widget until it finishes with something that will do.
+pub fn Ui.retry_until<A: std.Clone + std.Storable>(mut ui: Ui, will_do: A -> bool, widget: (mut Ui) -> Option<A>) -> Option<A> {
+    ui.loop_state(()) { ui, _ =>
+        let a = widget(mut ui)?
+        .Some(if will_do(a) { .Done(move a) } else { .Next(()) })
+    }
+}
+
+/// Shows a widget for each item, side by side, until every one has finished. Those that have are
+/// taken off the page while the others go on. Concur's `andd`.
+pub fn Ui.all<T, A: std.Clone + std.Storable>(mut ui: Ui, items: [T], widget: (mut Ui, T) -> Option<A>) -> Option<Vec<A>> {
+    match move ui.before<Vec<A>>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let results: Vec<A> = []
+    for item in items {
+        let up = ui.enter(ui.scopes[ui.scope].seen)
+        if widget(mut ui, item) is .Some(a) { results.push(a) }
+        ui.leave(up)
+    }
+    let all = results.len() == items.len()
+    ui.after(from, if all { .Some(move results) } else { .None })
+}
+
+/// Shows two widgets side by side until both have finished.
+pub fn Ui.both<A: std.Clone + std.Storable, B: std.Clone + std.Storable>(
+    mut ui: Ui, first: (mut Ui) -> Option<A>, second: (mut Ui) -> Option<B>,
+) -> Option<(A, B)> {
+    match move ui.before<(A, B)>() { .Finished(ab) => return .Some(move ab), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(ui.scopes[ui.scope].seen)
+    let a = first(mut ui)
+    ui.leave(up)
+    let _ = ui.enter(ui.scopes[ui.scope].seen)
+    let b = second(mut ui)
+    ui.leave(up)
+    let result: Option<(A, B)> = .None
+    match move a {
+        .Some(a) => match move b { .Some(b) => { result = .Some((move a, move b)) }, .None => {} },
+        .None => {}
+    }
+    ui.after(from, move result)
+}
+
+/// Shows nothing and never finishes. Concur's `empty`.
+pub fn Ui.never<A: std.Clone + std.Storable>(mut ui: Ui) -> Option<A> { ui.orr { _ => {} } }
+
+// ---- The world outside -----------------------------------------------------------------------
+
+/// Asks the page for something and finishes with its answer: `.Ok`, or `.Err` with what went
+/// wrong. The question is put once. If the widget goes away before the answer comes, the page is
+/// told to stop.
+///
+/// The page's side is a function in the `effects` it was started with.
+pub fn Ui.call(mut ui: Ui, name: str, arg: str) -> Option<Result<str, str>> {
+    match move ui.before<Result<str, str>>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let scope = ui.scope
+    let running = ui.scopes[scope].effect
+    if running == 0 {
+        let id = ui.next_effect
+        ui.next_effect = id + 1
+        ui.scopes[scope].effect = id
+        ui.calls.push(.Start { id, name: name.clone(), arg: arg.clone() })
+    } else if running == ui.answered {
+        ui.answered = 0
+        ui.scopes[scope].effect = 0
+        let answer: Result<str, str> = std.mem.replace(mut ui.answer, .Ok(""))
+        return ui.after(from, .Some(move answer))
+    }
+    ui.after(from, .None)
+}
+
+/// Asks the page to do something, once, and carries on at once.
+pub fn Ui.tell(mut ui: Ui, name: str, arg: str) -> Option<()> {
+    match ui.before<()>() { .Finished(_) => return .Some(()), .Blocked => return .None, .Live => {} }
+    ui.calls.push(.Tell { name: name.clone(), arg: arg.clone() })
+    ui.after(ui.out.len(), .Some(()))
+}
+
+/// Finishes after this many milliseconds.
+pub fn Ui.delay(mut ui: Ui, milliseconds: u64) -> Option<()> {
+    let _ = ui.call("delay", "$milliseconds")?
+    .Some(())
+}
+
+/// Writes a line to the console.
+pub fn Ui.log(mut ui: Ui, line: str) -> Option<()> { ui.tell("log", line) }
+
+/// The time, in milliseconds since 1970.
+pub fn Ui.now(mut ui: Ui) -> Option<u64> { ui.ask_number("now", "") }
+
+/// A whole number from 0 up to but not including `below`.
+pub fn Ui.random(mut ui: Ui, below: u64) -> Option<u64> { ui.ask_number("random", "$below") }
+
+fn Ui.ask_number(mut ui: Ui, name: str, arg: str) -> Option<u64> {
+    match ui.call(name, arg)? {
+        .Ok(text) => .Some(std.text.parse_u64(text) ?? 0),
+        .Err(_) => .Some(0),
+    }
+}
+
+/// What the browser stored under `key`, if anything.
+pub fn Ui.load(mut ui: Ui, key: str) -> Option<Option<str>> {
+    match ui.call("load", key)? { .Ok(text) => .Some(.Some(text.clone())), .Err(_) => .Some(.None) }
+}
+
+/// Stores `value` in the browser under `key`.
+pub fn Ui.store(mut ui: Ui, key: str, value: str) -> Option<()> { ui.tell("store", "$key\n$value") }
+
+/// Gets a URL and finishes with the text that came back, or what went wrong.
+pub fn Ui.fetch(mut ui: Ui, url: str) -> Option<Result<str, str>> { ui.call("fetch", url) }
+
+/// The part of the page's address after `#`.
+pub fn Ui.route(mut ui: Ui) -> Option<str> {
+    match ui.call("route", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
+}
+
+/// Finishes with the new part after `#` when the page's address changes.
+pub fn Ui.route_change(mut ui: Ui) -> Option<str> {
+    match ui.call("route-change", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
+}
+
+/// Finishes with the next key pressed anywhere on the page.
+pub fn Ui.key_press(mut ui: Ui) -> Option<str> {
+    match ui.call("key", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
+}
+
+// ---- Small widgets ---------------------------------------------------------------------------
+
+/// A button that finishes with `()` when it is clicked.
+pub fn Ui.button(mut ui: Ui, label: str) -> Option<()> { ui.element(T_BUTTON) { d => d.click_me(label, { => () }) } }
+
+/// A button. Clicking it finishes with `value`.
+pub fn Node.button<A>(mut n: Node<A>, label: str, value: () -> A) { n.element(T_BUTTON) { d => d.click_me(label, value) } }
+
+fn Node.click_me<A>(mut n: Node<A>, label: str, value: () -> A) {
+    n.on_click(value)
+    n.text(label)
+}
+
+/// A text field that finishes with its contents when Enter is pressed.
+///
+/// With `clear`, it starts again empty when it is shown again; it does so anyway in a loop.
+pub fn Ui.text_field(mut ui: Ui, init: str, hint: str) -> Option<str> {
+    ui.loop_state(init.clone()) { ui, draft =>
+        ui.element(T_INPUT) { d =>
+            d.placeholder(hint)
+            d.value(draft)
+            d.on_input { s => .Next(s.clone()) }
+            d.on_enter { s => .Done(s.clone()) }
+        }
+    }
+}
+
+/// A text field and a button. Finishes with the contents when Enter or the button is pressed.
+pub fn Ui.text_field_with_button(mut ui: Ui, init: str, hint: str, label: str) -> Option<str> {
+    ui.loop_state(init.clone()) { ui, draft =>
+        ui.orr { d =>
+            d.input { d =>
+                d.placeholder(hint)
+                d.value(draft)
+                d.on_input { s => .Next(s.clone()) }
+                d.on_enter { s => .Done(s.clone()) }
+            }
+            d.button(label, { => .Done(draft.clone()) })
+        }
+    }
+}

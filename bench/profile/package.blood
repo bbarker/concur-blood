@@ -1,0 +1,5 @@
+Package {
+    name: "profile"
+    entry: "profile.main"
+    deps: [Dep { name: "concur" }, Dep { name: "bench" }]
+}

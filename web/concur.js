@@ -1,0 +1,394 @@
+// Puts a Concur app written in Blood on a page.
+//
+//     import { load } from "./concur.js";
+//     const { mount } = await load("app.wasm");
+//     mount(document.querySelector("#app"));
+//
+// The app is a wasm module without imports. After every event it hands back a list of
+// instructions, and `patch` follows them. See concur/patch.blood for what each one means.
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const SVG = "http://www.w3.org/2000/svg";
+
+/// These do not bubble, so the page has to catch them on their way down.
+const CAPTURE = new Set(["focus", "blur", "load", "error", "scroll", "toggle", "mouseenter", "mouseleave"]);
+
+/// Effects every app can use. Each gets the argument and `{ signal, state }`, and returns its
+/// answer or a promise of it; throwing makes the effect fail. The signal aborts when the widget
+/// that asked is gone.
+export const effects = {
+  log: (line) => console.log(line),
+  now: () => String(Date.now()),
+  random: (below) => String(Math.floor(Math.random() * Number(below))),
+  delay: (ms, { signal }) => new Promise((done) => {
+    const timer = setTimeout(done, Number(ms), "");
+    signal.addEventListener("abort", () => clearTimeout(timer));
+  }),
+  frame: (_, { signal }) => new Promise((done) => {
+    const id = requestAnimationFrame((time) => done(String(Math.round(time))));
+    signal.addEventListener("abort", () => cancelAnimationFrame(id));
+  }),
+  load: (key) => {
+    const value = localStorage.getItem(key);
+    if (value === null) throw new Error("nothing stored");
+    return value;
+  },
+  store: (pair) => {
+    const at = pair.indexOf("\n");
+    localStorage.setItem(pair.slice(0, at), pair.slice(at + 1));
+  },
+  fetch: async (url, { signal }) => {
+    const reply = await fetch(url, { signal });
+    if (!reply.ok) throw new Error(`${reply.status} ${reply.statusText}`);
+    return reply.text();
+  },
+  route: () => location.hash.slice(1),
+  "set-route": (route) => { location.hash = route; },
+  "route-change": (_, { signal }) => new Promise((done) =>
+    addEventListener("hashchange", () => done(location.hash.slice(1)), { signal, once: true })),
+  // Keys that are pressed between two calls are kept for the next one.
+  key: (keep, { signal, state }) => new Promise((done) => {
+    addEventListener("keydown", (event) => {
+      if (keep && !event.ctrlKey && !event.metaKey && keep.split(" ").includes(event.key)) event.preventDefault();
+      done(event.key);
+    }, { signal, once: true });
+  }),
+  focus: (selector, { root }) => { root.querySelector(selector)?.focus(); },
+};
+
+/// Loads an app. `source` is a URL, a `Response`, bytes, or a `WebAssembly.Module`.
+export async function load(source) {
+  if (typeof source === "string" || source instanceof URL) source = fetch(source);
+  source = await source;
+  let instance;
+  if (source instanceof WebAssembly.Module) {
+    instance = await WebAssembly.instantiate(source, {});
+  } else if (source instanceof Response) {
+    ({ instance } = source.headers.get("content-type")?.startsWith("application/wasm")
+      ? await WebAssembly.instantiateStreaming(source, {})
+      : await WebAssembly.instantiate(await source.arrayBuffer(), {}));
+  } else {
+    ({ instance } = await WebAssembly.instantiate(source, {}));
+  }
+  const app = new App(instance.exports);
+  return { mount: (root, options) => new Mount(app, root, options) };
+}
+
+/// The wasm module, and one buffer in it for passing bytes back and forth.
+class App {
+  constructor(wasm) {
+    this.wasm = wasm;
+    wasm.__wasm_call_ctors?.();
+    this.size = 0;
+    this.reserve(65536);
+    const length = this.call(8, 0n, 0n, 0, this.size);
+    this.names = decoder.decode(this.bytes(length)).split(" ");
+  }
+
+  reserve(size) {
+    if (size <= this.size) return;
+    if (this.size) this.wasm.blood_free(this.at, this.size);
+    this.size = Math.max(size, this.size * 2);
+    this.at = this.wasm.blood_alloc(this.size, 16) >>> 0;
+  }
+
+  /// `input` bytes of the buffer go in, and up to `output` bytes of it come back.
+  call(op, handle, n, input, output) {
+    return Number(this.wasm.concur(op, handle, n, this.at, input, this.at, output));
+  }
+
+  bytes(length) { return new Uint8Array(this.wasm.memory.buffer, this.at, length); }
+}
+
+class Mount {
+  /// `app` picks one of the module's apps; `effects` adds to the ones above, or replaces them.
+  constructor(app, root, options = {}) {
+    this.app = app;
+    this.root = root;
+    this.effects = { ...effects, ...options.effects };
+    this.names = app.names.slice();
+    this.running = new Map();
+    this.busy = false;
+    this.queue = [];
+    this.stop = new AbortController();
+    this.listening = new Map();
+    root.textContent = "";
+    this.handle = app.wasm.concur(0, 0n, BigInt(options.app ?? 0), app.at, 0, app.at, 0);
+    this.busy = true;
+    this.settle();
+    this.busy = false;
+  }
+
+  /// Takes the app off the page and stops whatever it was waiting for.
+  unmount() {
+    if (this.stop.signal.aborted) return;
+    this.stop.abort();
+    for (const running of this.running.values()) running.abort();
+    this.running.clear();
+    this.app.call(7, this.handle, 0n, 0, 0);
+    this.root.textContent = "";
+  }
+
+  /// Does what the app asked for since the last time, and then brings the page up to date.
+  settle() {
+    const { app } = this;
+    for (;;) {
+      const size = app.call(5, this.handle, 0n, 0, 0);
+      if (!size) break;
+      app.reserve(size);
+      app.call(6, this.handle, 0n, 0, size);
+      const bytes = app.bytes(size).slice();
+      const words = new DataView(bytes.buffer);
+      let answered = false;
+      for (let at = 0; at < size;) {
+        const kind = words.getUint32(at, true);
+        const id = words.getUint32(at + 4, true);
+        const mid = at + 16 + words.getUint32(at + 8, true);
+        const end = mid + words.getUint32(at + 12, true);
+        const name = decoder.decode(bytes.subarray(at + 16, mid));
+        const arg = decoder.decode(bytes.subarray(mid, end));
+        at = end;
+        if (kind === 0) answered = this.start(id, name, arg) || answered;
+        else if (kind === 1) { this.running.get(id)?.abort(); this.running.delete(id); }
+        else if (kind === 2) this.tell(name, arg);
+        else this.listen(id, name);
+      }
+      if (!answered) break;
+    }
+    const size = app.call(3, this.handle, 0n, 0, 0);
+    if (!size) return;
+    app.reserve(size);
+    const count = app.call(4, this.handle, 0n, 0, size);
+    const memory = app.wasm.memory.buffer;
+    this.patch(new Uint32Array(memory, app.at, count), decoder.decode(new Uint8Array(memory, app.at + count * 4, size - count * 4)));
+  }
+
+  tell(name, arg) {
+    try {
+      this.effects[name](arg, { root: this.root });
+    } catch (error) {
+      console.error(`concur: ${name} failed`, error);
+    }
+  }
+
+  /// Starts an effect. One that has its answer at once is answered before anything is drawn.
+  start(id, name, arg) {
+    const running = new AbortController();
+    this.running.set(id, running);
+    let answer;
+    try {
+      const effect = this.effects[name];
+      if (!effect) throw new Error(`there is no effect called ${name}`);
+      answer = effect(arg, { signal: running.signal, root: this.root });
+    } catch (error) {
+      this.answer(id, 1, String(error?.message ?? error));
+      return true;
+    }
+    if (typeof answer?.then !== "function") {
+      this.answer(id, 0, String(answer ?? ""));
+      return true;
+    }
+    answer.then(
+      (value) => this.later(() => this.running.has(id) && this.answer(id, 0, String(value ?? ""))),
+      (error) => this.later(() => this.running.has(id) && this.answer(id, 1, String(error?.message ?? error))),
+    );
+    return false;
+  }
+
+  answer(id, failed, text) {
+    this.running.delete(id);
+    const bytes = encoder.encode(text);
+    this.app.reserve(bytes.length);
+    this.app.bytes(bytes.length).set(bytes);
+    this.app.call(2, this.handle, BigInt(id * 2 + failed), bytes.length, 0);
+    return true;
+  }
+
+  /// Does `work` and shows what came of it, after whatever is going on now.
+  later(work) {
+    if (this.stop.signal.aborted) return;
+    this.queue.push(work);
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      while (this.queue.length) if (this.queue.shift()()) this.settle();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  listen(id, name) {
+    this.root.addEventListener(name, (event) => this.event(id, event), {
+      capture: CAPTURE.has(name), signal: this.stop.signal, passive: false,
+    });
+  }
+
+  event(id, event) {
+    // Changing the page can make the browser send events, such as when a field with the focus goes.
+    if (this.busy) return;
+    const { root } = this;
+    const target = event.target;
+    const path = [];
+    for (let node = target; node !== root; node = node.parentNode) {
+      if (!node) return;
+      let place = 0;
+      for (let before = node.previousSibling; before; before = before.previousSibling) place++;
+      path.push(place);
+    }
+    path.reverse();
+    const value = encoder.encode(typeof event.detail === "string" ? event.detail
+      : typeof target.value === "string" ? target.value : target.isContentEditable ? target.textContent : "");
+    const key = encoder.encode(event.key ?? "");
+    const words = path.length + 7;
+    const size = words * 4 + key.length + value.length;
+    const { app } = this;
+    app.reserve(size);
+    const memory = new DataView(app.wasm.memory.buffer, app.at, size);
+    let at = 0;
+    const put = (n) => { memory.setUint32(at, n, true); at += 4; };
+    put(id);
+    put(path.length);
+    path.forEach(put);
+    put((target.checked ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.altKey ? 8 : 0) | (event.metaKey ? 16 : 0));
+    put(event.button ?? 0);
+    memory.setFloat32(at, event.offsetX ?? 0, true);
+    memory.setFloat32(at + 4, event.offsetY ?? 0, true);
+    at += 8;
+    put(key.length);
+    app.bytes(size).set(key, at);
+    app.bytes(size).set(value, at + key.length);
+    const result = app.call(1, this.handle, 0n, size, 0);
+    if (!result) return;
+    if (result & 2) event.preventDefault();
+    this.busy = true;
+    try {
+      this.settle();
+      // The browser has already changed the field. If the app did not go along, change it back.
+      for (const name of ["value", "checked"]) {
+        const want = target[KEPT]?.[name];
+        if (want !== undefined && target[name] !== want) target[name] = want;
+      }
+    } finally {
+      this.busy = false;
+      if (this.queue.length) this.later(() => false);
+    }
+  }
+
+  patch(ops, text) {
+    const { names } = this;
+    const outer = [];
+    const ancestors = [];
+    let depth = 0;
+    const kept = [];
+    let from = 0;
+    let parent = this.root;
+    let node = parent.firstChild;
+    let mark = null;
+    let last = null;
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      let n = op >>> 5;
+      switch (op & 31) {
+        case 0: // skip
+          while (n--) node = node.nextSibling;
+          break;
+        case 1: // enter
+          ancestors[depth++] = parent;
+          parent = node;
+          node = node.firstChild;
+          break;
+        case 2: // leave
+          depth -= n;
+          node = (n === 1 ? parent : ancestors[depth + 1]).nextSibling;
+          parent = ancestors[depth];
+          break;
+        case 3: // text
+          node.data = text.slice(from, from += n);
+          node = node.nextSibling;
+          break;
+        case 4: // attribute
+          parent.setAttribute(names[n], text.slice(from, from += ops[++i]));
+          break;
+        case 5: // attribute gone
+          parent.removeAttribute(names[n]);
+          break;
+        case 6: // property
+          setProperty(parent, names[n], text.slice(from, from += ops[++i]));
+          break;
+        case 7: { // new
+          const name = names[n];
+          const made = name.startsWith("svg:") ? document.createElementNS(SVG, name.slice(4)) : document.createElement(name);
+          outer.push(depth, parent, node, made);
+          parent = made;
+          node = null;
+          break;
+        }
+        case 8: { // close
+          last = outer.pop();
+          node = outer.pop();
+          parent = outer.pop();
+          depth = outer.pop();
+          parent.insertBefore(last, node);
+          break;
+        }
+        case 9: // new text
+          parent.insertBefore(document.createTextNode(text.slice(from, from += n)), node);
+          break;
+        case 10: // delete
+          while (n--) {
+            const next = node.nextSibling;
+            node.remove();
+            node = next;
+          }
+          break;
+        case 11: // clear
+          parent.textContent = "";
+          node = null;
+          break;
+        case 12: // copy
+          last = last.cloneNode(true);
+          outer.push(depth, parent, node, last);
+          parent = last;
+          node = parent.firstChild;
+          break;
+        case 13: { // keep
+          const next = node.nextSibling;
+          kept.push(node);
+          node.remove();
+          node = next;
+          break;
+        }
+        case 14: // put
+          parent.insertBefore(kept[n], node);
+          node = kept[n];
+          break;
+        case 15: // name
+          names.push(text.slice(from, from += n));
+          break;
+        case 16: // mark
+          mark = node ? node.previousSibling : parent.lastChild;
+          break;
+        case 17: // back
+          node = mark ? mark.nextSibling : parent.firstChild;
+          break;
+        case 19: // left
+          node = n ? parent.lastChild : null;
+          while (--n > 0) node = node.previousSibling;
+          break;
+        case 18: // property gone
+          setProperty(parent, names[n], "");
+          delete parent[KEPT][names[n]];
+          break;
+      }
+    }
+  }
+}
+
+const KEPT = Symbol("concur");
+
+function setProperty(element, name, text) {
+  const value = typeof element[name] === "boolean" ? text !== "" : text;
+  (element[KEPT] ??= {})[name] = value;
+  if (element[name] !== value) element[name] = value;
+}

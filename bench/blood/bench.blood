@@ -1,0 +1,146 @@
+/// The table app of js-framework-benchmark (https://github.com/krausest/js-framework-benchmark).
+namespace bench
+
+@derive(Hash)
+struct Row { id: u64, label: str }
+
+struct Table { rows: Vec<Row> = [], selected: u64 = 0, next: u64 = 1, seed: u64 = 1 }
+
+enum Act { Create(u64), Append, Update, Clear, Swap, Select(u64), Remove(u64) }
+
+const ADJECTIVES: [str; 25] = ["pretty", "large", "big", "small", "tall", "short", "long", "handsome", "plain", "quaint", "clean", "elegant", "easy", "angry", "crazy", "helpful", "mushy", "odd", "unsightly", "adorable", "important", "inexpensive", "cheap", "expensive", "fancy"]
+const COLOURS: [str; 11] = ["red", "yellow", "blue", "green", "pink", "brown", "purple", "brown", "white", "black", "orange"]
+const NOUNS: [str; 13] = ["table", "chair", "house", "bbq", "desk", "car", "pony", "cookie", "sandwich", "burger", "pizza", "mouse", "keyboard"]
+
+@overflow(wrap)
+fn Table.pick(mut t: Table, below: u64) -> u64 {
+    t.seed = t.seed * 6364136223846793005 + 1442695040888963407
+    (t.seed >> 33) % below
+}
+
+fn Table.add(mut t: Table, count: u64) {
+    t.rows.reserve(count)
+    for _ in 0..count {
+        let a = t.pick(25)
+        let c = t.pick(11)
+        let n = t.pick(13)
+        t.rows.push(Row { id: t.next, label: "${ADJECTIVES[a]} ${COLOURS[c]} ${NOUNS[n]}" })
+        t.next += 1
+    }
+}
+
+fn Table.update(mut t: Table, act: Act) {
+    match act {
+        .Create(count) => {
+            t.rows.clear()
+            t.selected = 0
+            t.add(count)
+        }
+        .Append => t.add(1000),
+        .Update => {
+            let i: u64 = 0
+            while i < t.rows.len() {
+                t.rows[i].label.push(" !!!")
+                i += 10
+            }
+        }
+        .Clear => {
+            t.rows.clear()
+            t.selected = 0
+        }
+        .Swap => if t.rows.len() > 998 { t.rows.swap(1, 998) },
+        .Select(id) => t.selected = id,
+        .Remove(id) => t.rows.retain { r => r.id != id },
+    }
+}
+
+fn control(mut d: concur.Node<Act>, id: str, label: str, act: () -> Act) {
+    d.div { d =>
+        d.class("col-sm-6 smallpad")
+        d.button_with { d =>
+            d.id(id)
+            d.class("btn btn-primary btn-block")
+            d.kind("button")
+            d.on_click(act)
+            d.text(label)
+        }
+    }
+}
+
+fn row(mut d: concur.Node<Act>, r: Row, selected: bool) {
+    d.tr { d =>
+        if selected { d.class("danger") }
+        d.td { d =>
+            d.class("col-md-1")
+            d.int(r.id.to_i64())
+        }
+        d.td { d =>
+            d.class("col-md-4")
+            d.a { d =>
+                d.on_click() { .Select(r.id) }
+                d.text(r.label)
+            }
+        }
+        d.td { d =>
+            d.class("col-md-1")
+            d.a { d =>
+                d.on_click() { .Remove(r.id) }
+                d.span { d =>
+                    d.class("glyphicon glyphicon-remove")
+                    d.aria_hidden("true")
+                }
+            }
+        }
+        d.td { d => d.class("col-md-6") }
+    }
+}
+
+fn table(mut ui: concur.Ui, t: Table) -> Option<Act> {
+    ui.div { d =>
+        d.class("container")
+        d.div { d =>
+            d.class("jumbotron")
+            d.div { d =>
+                d.class("row")
+                d.div { d =>
+                    d.class("col-md-6")
+                    d.h1 { d => d.text("Concur for Blood") }
+                }
+                d.div { d =>
+                    d.class("col-md-6")
+                    d.div { d =>
+                        d.class("row")
+                        control(mut d, "run", "Create 1,000 rows") { .Create(1000) }
+                        control(mut d, "runlots", "Create 10,000 rows") { .Create(10000) }
+                        control(mut d, "add", "Append 1,000 rows") { .Append }
+                        control(mut d, "update", "Update every 10th row") { .Update }
+                        control(mut d, "clear", "Clear") { .Clear }
+                        control(mut d, "swaprows", "Swap Rows") { .Swap }
+                    }
+                }
+            }
+        }
+        d.table { d =>
+            d.class("table table-hover table-striped test-data")
+            d.tbody { d =>
+                for r in t.rows {
+                    let chosen = r.id == t.selected
+                    d.memo2("row", r.id, r, chosen) { d => row(mut d, r, chosen) }
+                }
+            }
+        }
+        d.span { d =>
+            d.class("preloadicon glyphicon glyphicon-remove")
+            d.aria_hidden("true")
+        }
+    }
+}
+
+fn app(mut ui: concur.Ui, _: u64) -> Option<()> {
+    ui.tea(Table {}, { ui, t => table(mut ui, t) }, { t, move act => t.update(act) })
+}
+
+@export("concur")
+pub fn concur_entry(op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 {
+    concur.serve(app, op, handle, n, data, mut out)
+}

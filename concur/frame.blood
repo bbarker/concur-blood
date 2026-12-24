@@ -1,0 +1,100 @@
+/// The frame: what a widget shows, as one flat run of bytes.
+///
+/// A pass over the app writes a new frame, and [[concur.Patch]] compares it with the one on
+/// screen. Each record starts with the same eight bytes, so any record can be stepped over without
+/// knowing what it is:
+///
+/// | bytes | meaning                                              |
+/// |-------|------------------------------------------------------|
+/// | 0     | kind: element, text, attribute, property, handler, row |
+/// | 1     | flags                                                |
+/// | 2..4  | name: a tag, attribute, property or event            |
+/// | 4..8  | size of the whole record, with everything in it      |
+///
+/// An element continues with the offset of its first child (4 bytes) and, when it has one, its key
+/// (8 bytes). Then come its attributes, properties and handlers, and after those its children.
+///
+/// A row stands for an element whose bytes are kept elsewhere, because they are likely to be the
+/// same next time. It continues with its key, its stamp and the slot the bytes are in (8 bytes
+/// each).
+namespace concur
+
+const K_ELEMENT: u8 = 1
+const K_TEXT: u8 = 2
+const K_ATTR: u8 = 3
+const K_PROP: u8 = 4
+const K_HANDLER: u8 = 5
+const K_ROW: u8 = 6
+
+const ROW_SIZE: u64 = 32
+
+/// The element has a key: it is matched by that key, not by its place among its siblings.
+const F_KEYED: u8 = 1
+/// Something inside has state of its own, so a pass must always walk through it.
+const F_SCOPED: u8 = 2
+/// Has a property such as `value`, which a copied node might not carry over.
+const F_LIVE: u8 = 4
+/// The page leaves this element's children alone: a custom element looks after them.
+const F_OPAQUE: u8 = 8
+
+/// The handler also stops the browser's own reaction to the event.
+const F_PREVENT: u64 = 1
+
+/// No offset: larger than any frame.
+const NOWHERE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+@inline(always)
+fn rec_kind(b: [u8], at: u64) -> u8 { b[at] }
+
+@inline(always)
+fn rec_flags(b: [u8], at: u64) -> u8 { b[at + 1] }
+
+@inline(always)
+fn rec_name(b: [u8], at: u64) -> u64 { std.bytes.load_u16_le(b, at + 2).to_u64() }
+
+@inline(always)
+fn rec_size(b: [u8], at: u64) -> u64 { std.bytes.load_u32_le(b, at + 4).to_u64() }
+
+/// Where the element's first child starts, or its end when it has none.
+@inline(always)
+fn rec_kids(b: [u8], at: u64) -> u64 { at + std.bytes.load_u32_le(b, at + 8).to_u64() }
+
+/// Where the element's attributes start.
+@inline(always)
+fn rec_attrs(b: [u8], at: u64) -> u64 { if rec_flags(b, at) & F_KEYED == 0 { at + 12 } else { at + 20 } }
+
+/// The key of an element that has one.
+@inline(always)
+fn rec_key(b: [u8], at: u64) -> u64 { std.bytes.load_u64_le(b, at + 12) }
+
+@inline(always)
+fn row_key(b: [u8], at: u64) -> u64 { std.bytes.load_u64_le(b, at + 8) }
+
+@inline(always)
+fn row_stamp(b: [u8], at: u64) -> u64 { std.bytes.load_u64_le(b, at + 16) }
+
+@inline(always)
+fn row_slot(b: [u8], at: u64) -> u64 { std.bytes.load_u64_le(b, at + 24) }
+
+/// The record at `at`, on its own. For a row, that is the element it stands for.
+@inline
+fn rec_whole(rows: [std.bytes.Bytes], b: [u8], at: u64) -> [u8] from { rows, b } {
+    if rec_kind(b, at) == K_ROW { rows[row_slot(b, at)].view_of() } else { b[at..at + rec_size(b, at)] }
+}
+
+/// Copies a frame to `out` with every row written out in full.
+fn write_flat(rows: [std.bytes.Bytes], b: [u8], move at: u64, end: u64, mut out: std.bytes.Bytes) {
+    while at < end {
+        let r = rec_whole(rows, b, at)
+        if rec_kind(r, 0) == K_ELEMENT {
+            let from = out.len()
+            let kids = rec_kids(r, 0)
+            out.push_bytes(r[0..kids])
+            write_flat(rows, r, kids, r.len, mut out)
+            out.put_u32_le(from + 4, (out.len() - from).to_u32())
+        } else {
+            out.push_bytes(r)
+        }
+        at += rec_size(b, at)
+    }
+}

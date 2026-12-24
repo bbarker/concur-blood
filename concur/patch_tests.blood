@@ -1,0 +1,132 @@
+/// Random pages turned into each other. [[Page]] checks after every change that the instructions
+/// lead to the very page the frame describes.
+namespace concur
+
+@overflow(wrap)
+fn roll(mut seed: u64, below: u64) -> u64 {
+    seed = seed * 6364136223846793005 + 1442695040888963407
+    (seed >> 33) % below
+}
+
+fn random_children(mut d: Node<u64>, mut seed: u64, depth: u64) {
+    let keyed = roll(mut seed, 2) == 0
+    let memo = roll(mut seed, 3) == 0
+    let count = roll(mut seed, 9)
+    let used: Vec<u64> = []
+    for _ in 0..count {
+        let key = roll(mut seed, 12)
+        if keyed && !used.contains(key) {
+            used.push(key)
+            // The same key always shows the same thing here, so it may be copied.
+            let own = key * 977 + depth
+            if memo { d.memo("random", key, own) { d => random_node(mut d, own, 0) } } else {
+                let rest = roll(mut seed, 1000)
+                d.keyed(key) { d => random_node(mut d, rest, depth) }
+            }
+        } else {
+            let rest = roll(mut seed, 1000)
+            random_node(mut d, rest, depth)
+        }
+    }
+}
+
+fn random_node(mut d: Node<u64>, from: u64, depth: u64) {
+    let seed = from
+    let kind = roll(mut seed, 6)
+    if kind == 0 {
+        let words = ["", "a", "plain text", "größer", "日本語", "🎉 party 🎉"]
+        d.text(words[roll(mut seed, 6)])
+        return
+    }
+    let tags = ["div", "p", "ul", "li", "svg:g"]
+    d.el(tags[kind - 1]) { d =>
+        if roll(mut seed, 2) == 0 { d.class("c${roll(mut seed, 3)}") }
+        if roll(mut seed, 3) == 0 { d.attr("title", "é${roll(mut seed, 3)}") }
+        if roll(mut seed, 4) == 0 { d.value("v${roll(mut seed, 3)}") }
+        if roll(mut seed, 3) == 0 { d.on_click() { 1 } }
+        if depth > 0 { random_children(mut d, mut seed, depth - 1) }
+    }
+}
+
+fn random_app(mut ui: Ui) -> Option<()> {
+    ui.tea(0u64, { ui, seed => ui.orr { d =>
+        d.button("next") { seed + 1 }
+        let s: u64 = seed
+        random_children(mut d, mut s, 3)
+    } }, { seed, move next => seed = next })
+}
+
+test "a thousand random pages" {
+    let page = Page.open(random_app)
+    for _ in 0..1000 { page.click("next") }
+    assert page.count("button") >= 1
+}
+
+/// A keyed list that is changed in one of several ways at a time.
+fn list_app(mut ui: Ui) -> Option<()> {
+    let start: Vec<u64> = [1, 2, 3, 4, 5, 6, 7, 8]
+    ui.tea(move start, { ui, items => ui.div { d =>
+        for what in ["reverse", "rotate", "swap", "drop first", "drop middle", "add first", "add middle", "none", "fill"] {
+            d.button(what) { what.clone() }
+        }
+        d.ul { d => for i in items { d.memo("item", i, i) { d => d.li { d => d.text("item $i") } } } }
+    } }, { items, move what =>
+        let n = items.len()
+        if what == "reverse" { items.reverse() }
+        if what == "rotate" && n > 1 { items.push(items.remove(0) ?? 0) }
+        if what == "swap" && n > 3 { items.swap(1, n - 2) }
+        if what == "drop first" && n > 0 { let _ = items.remove(0) ?? 0 }
+        if what == "drop middle" && n > 2 { let _ = items.remove(n / 2) ?? 0 }
+        if what == "add first" { items.insert(0, 100 + n * 7) ?? () }
+        if what == "add middle" { items.insert(n / 2, 1000 + n * 7) ?? () }
+        if what == "none" { items.clear() }
+        if what == "fill" { for i in 0..20 { items.push(10_000 + n * 31 + i) } }
+    })
+}
+
+test "a keyed list changes in every order" {
+    let page = Page.open(list_app)
+    let ways = ["reverse", "rotate", "swap", "drop first", "drop middle", "add first", "add middle", "none", "fill"]
+    let seed: u64 = 42
+    for i in 0..600 {
+        let way = ways[roll(mut seed, if i % 50 == 0 { 9 } else { 7 })]
+        page.click(way)
+        // Keys must stay apart for the list to make sense.
+        if page.count("li") < 3 { page.click("fill") }
+    }
+}
+
+test "moving a node costs no more than taking it out and putting it back" {
+    let page = Page.open(list_app)
+    page.click("swap")
+    assert page.text_of("ul") == "item 1item 7item 3item 4item 5item 6item 2item 8"
+    // Two nodes are kept and put back; the others are only stepped over.
+    let keeps: u64 = 0
+    for op in page.patch.ops { if op & 31 == O_KEEP { keeps += 1 } }
+    assert keeps == 2
+    page.click("reverse")
+    page.click("drop first")
+    assert page.patch.ops.len() <= 4
+}
+
+/// Rows of which one is chosen, shown by a view that is only run for rows that changed.
+fn choice_app(mut ui: Ui) -> Option<()> {
+    ui.tea(3u64, { ui, chosen => ui.ul { d =>
+        for i in 0..10 {
+            let it_is = i == chosen
+            d.memo2("choice", i, i, it_is) { d => d.li { d =>
+                if it_is { d.class("chosen") }
+                d.on_click() { i }
+                d.text("row $i")
+            } }
+        }
+    } }, { chosen, move next => chosen = next })
+}
+
+test "a memo runs again when anything it sees changes" {
+    let page = Page.open(choice_app)
+    for i in [0u64, 9, 4, 5, 4, 3, 8] {
+        page.click("row $i")
+        assert page.count(".chosen") == 1 && page.text_of(".chosen") == "row $i"
+    }
+}

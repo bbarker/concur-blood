@@ -1,0 +1,133 @@
+namespace concur
+
+/// A value that several widgets can see and change, for as long as the [[Ui.local]] that made it
+/// is on the page. A wire is a plain number underneath: hand it to as many widgets as you like.
+@derive(Copy, Eq)
+pub struct Wire<S> {
+    priv scope: u64
+    priv life: u64
+}
+
+fn a_wire_must_not_outlive_its_local(alive: bool) requires alive {}
+
+/// Runs `body` with a new wire that holds `init`.
+///
+/// ```blood
+/// ui.local("") { ui, name =>
+///     ui.div { d =>
+///         d.add { ui => ui.with(name) { ui, now => ui.text("Hello, $now") } }
+///         d.add { ui => name_field(mut ui, name) }
+///     }
+/// }
+/// ```
+pub fn Ui.local<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: S, body: (mut Ui, Wire<S>) -> Option<A>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let scope = ui.scope
+    if ui.scopes[scope].cell == EMPTY { ui.scopes[scope].cell = ui.put(move init) }
+    let wire: Wire<S> = Wire { scope, life: ui.scopes[scope].life }
+    let result = body(mut ui, wire)
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
+fn Ui.version_of<S>(ui: Ui, wire: Wire<S>) -> u64 {
+    a_wire_must_not_outlive_its_local(ui.scopes[wire.scope].life == wire.life)
+    ui.scopes[wire.scope].version
+}
+
+/// Shows `body` with what the wire holds, and starts it over whenever that changes.
+pub fn Ui.with<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, wire: Wire<S>, body: (mut Ui, S) -> Option<A>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    ui.follow(wire)
+    let value: S = ui.read(ui.scopes[wire.scope].cell)
+    let result = body(mut ui, value)
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
+/// Notes which version of the wire this scope shows, and starts the scope over if it is a new one.
+fn Ui.follow<S>(mut ui: Ui, wire: Wire<S>) -> bool {
+    let scope = ui.scope
+    // One up, so that 0 means that nothing was shown yet.
+    let version = ui.version_of(wire) + 1
+    if ui.scopes[scope].follows == version { return false }
+    ui.wipe(scope)
+    ui.scopes[scope].follows = version
+    true
+}
+
+/// Runs `body` with a wire to a part of what this one holds: `get` reads the part and `put` puts
+/// a new one back. Concur's `mapWire`.
+///
+/// ```blood
+/// ui.focus(pair, { p => p.0 }, { p, n => p.0 = n }) { ui, first => counter(mut ui, first) }
+/// ```
+pub fn Ui.focus<S: std.Clone + std.Storable, B: std.Clone + std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, wire: Wire<S>, get: S -> B, put: (mut S, B) -> (), body: (mut Ui, Wire<B>) -> Option<A>,
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let scope = ui.scope
+    let version = ui.version_of(wire) + 1
+    if ui.scopes[scope].follows != version {
+        ui.scopes[scope].follows = version
+        let whole: S = ui.read(ui.scopes[wire.scope].cell)
+        ui.release(ui.scopes[scope].cell)
+        ui.scopes[scope].cell = ui.put(get(whole).clone())
+        ui.scopes[scope].version += 1
+    }
+    let part: Wire<B> = Wire { scope, life: ui.scopes[scope].life }
+    let had = ui.scopes[scope].version
+    let result = body(mut ui, part)
+    if ui.scopes[scope].version != had {
+        let now: B = ui.read(ui.scopes[scope].cell)
+        ui.change_cell(wire) { s => put(mut s, now) }
+        ui.scopes[scope].follows = ui.version_of(wire) + 1
+    }
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
+fn Ui.change_cell<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>, change: (mut S) -> ()) {
+    let _ = ui.version_of(wire)
+    let cell = ui.scopes[wire.scope].cell
+    let value: S = ui.borrow(cell)
+    change(mut value)
+    ui.give_back(cell, move value)
+    ui.scopes[wire.scope].version += 1
+    // Widgets drawn before this one may be showing the old value.
+    ui.dirty = true
+}
+
+/// Changes what the wire holds, in place, and carries on. Everything shown [[Ui.with]] it is
+/// shown again.
+pub fn Ui.update<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>, change: (mut S) -> ()) -> Option<()> {
+    match ui.before<()>() { .Finished(_) => return .Some(()), .Blocked => return .None, .Live => {} }
+    ui.change_cell(wire, change)
+    ui.after(ui.out.len(), .Some(()))
+}
+
+/// Puts `value` into the wire, and carries on.
+pub fn Ui.send<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>, value: S) -> Option<()> {
+    ui.update(wire) { now => now = value.clone() }
+}
+
+/// Waits for the wire to change and finishes with what it then holds.
+pub fn Ui.receive<S: std.Clone + std.Storable>(mut ui: Ui, wire: Wire<S>) -> Option<S> {
+    match move ui.before<S>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let up = ui.enter(0)
+    let first = ui.scopes[ui.scope].follows == 0
+    let changed = ui.follow(wire)
+    ui.leave(up)
+    let result: Option<S> = if changed && !first { .Some(ui.read(ui.scopes[wire.scope].cell)) } else { .None }
+    ui.after(ui.out.len(), move result)
+}

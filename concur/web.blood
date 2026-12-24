@@ -1,0 +1,131 @@
+/// The side of the browser host that is written in Blood. `web/concur.js` is the other side.
+///
+/// An app exports one function and hands everything on:
+///
+/// ```blood
+/// fn app(mut ui: concur.Ui, which: u64) -> Option<()> { counter(mut ui, 0) }
+///
+/// @export("concur")
+/// pub fn concur_entry(op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 {
+///     concur.serve(app, op, handle, n, data, mut out)
+/// }
+/// ```
+namespace concur
+
+/// An app that is on a page.
+struct Live {
+    which: u64
+    ui: Ui
+    patch: Patch
+    calls: Vec<Call>
+}
+
+/// Does what the page asks for. `op` is one of:
+///
+/// | op | meaning                                                             |
+/// |----|---------------------------------------------------------------------|
+/// | 0  | start app `n`; returns its handle                                   |
+/// | 1  | deliver the event in `data`; 1 if the browser should leave it alone |
+/// | 2  | the effect `n / 2` answered `data`; `n` is odd if it failed         |
+/// | 3  | draw; returns how many bytes of instructions there are              |
+/// | 4  | copy those instructions into `out`, and the text after them         |
+/// | 5  | returns how many bytes of messages there are                        |
+/// | 6  | copy the messages into `out` and forget them                        |
+/// | 7  | stop the app                                                        |
+/// | 8  | copy the names known from the start into `out`; returns their size  |
+pub fn serve(app: fn(mut Ui, u64) -> Option<()>, op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 {
+    if op == 0 {
+        let ui = Ui.new()
+        ui.run { ui => app(mut ui, n) }
+        return std.hot.box_new<Live>(Live { which: n, ui: move ui, patch: Patch.new(), calls: [] })
+    }
+    if op == 8 {
+        if out.len >= NAMES.len() { copy_to(NAMES, mut out, 0) }
+        return NAMES.len()
+    }
+    let .Some(live) = std.hot.try_box_take<Live>(handle) else { return 0 }
+    if op == 7 { return 0 }
+    let which = live.which
+    let result: u64 = 0
+    if op == 1 {
+        // event u32, path length u32, the path, flags u32, button u32, x f32, y f32, key length
+        // u32, the key, and then the value.
+        let event = word(data, 0)
+        let count = word(data, 1)
+        let path: Vec<u32> = []
+        for i in 0..count { path.push(word(data, 2 + i).to_u32()) }
+        let handlers = live.ui.handlers(path, event)
+        if !handlers.is_empty() {
+            let at = 2 + count
+            let flags = word(data, at)
+            let key = (at + 5) * 4
+            let value = key + word(data, at + 4)
+            let detail = Event {
+                checked: flags & 1 != 0, ctrl: flags & 2 != 0, shift: flags & 4 != 0,
+                alt: flags & 8 != 0, meta: flags & 16 != 0, button: word(data, at + 1).to_i64(),
+                x: std.f32.from_bits(word(data, at + 2).to_u32()).to_f64(),
+                y: std.f32.from_bits(word(data, at + 3).to_u32()).to_f64(),
+                key: std.text.from_utf8_lossy(data[key..value]),
+                value: std.text.from_utf8_lossy(data[value..]),
+            }
+            result = if live.ui.deliver(handlers, move detail, { ui => app(mut ui, which) }) { 3 } else { 1 }
+        }
+    } else if op == 2 {
+        let text = std.text.from_utf8_lossy(data)
+        let answer: Result<str, str> = if n & 1 == 0 { .Ok(move text) } else { .Err(move text) }
+        live.ui.reply(n / 2, move answer) { ui => app(mut ui, which) }
+    } else if op == 3 {
+        live.patch.draw(mut live.ui)
+        result = live.patch.ops.len() * 4 + live.patch.text.len()
+    } else if op == 4 {
+        result = live.patch.ops.len()
+        for i in 0..result { std.bytes.store_u32_le_slice(mut out, i * 4, live.patch.ops[i]) }
+        copy_to(live.patch.text, mut out, result * 4)
+    } else if op == 5 {
+        live.calls.append_move(live.ui.take_calls())
+        for call in live.calls { result += call_size(call) }
+    } else if op == 6 {
+        for call in live.calls { write_call(call, mut out, mut result) }
+        live.calls.clear()
+    }
+    std.hot.box_put<Live>(handle, move live)
+    result
+}
+
+fn word(b: [u8], i: u64) -> u64 { std.bytes.load_u32_le(b, i * 4).to_u64() }
+
+fn copy_to(from: [u8], mut out: [u8], at: u64) {
+    if from.len > 0 { let _ = std.slice.copy_bytes(mut out[at..at + from.len], from) }
+}
+
+fn call_size(call: Call) -> u64 {
+    16 + match call {
+        .Start { name, arg, .. } => name.len() + arg.len(),
+        .Cancel(_) => 0,
+        .Tell { name, arg } => name.len() + arg.len(),
+        .Listen { name, .. } => name.len(),
+    }
+}
+
+/// Writes a message: its kind, its id, the lengths of a name and an argument, and then those.
+fn write_call(call: Call, mut out: [u8], mut at: u64) {
+    let (kind, id): (u32, u64) = match call {
+        .Start { id, .. } => (0, id),
+        .Cancel(id) => (1, id),
+        .Tell { .. } => (2, 0),
+        .Listen { id, .. } => (3, id),
+    }
+    let (name, arg): (str, str) = match call {
+        .Start { name, arg, .. } => (name.clone(), arg.clone()),
+        .Cancel(_) => ("", ""),
+        .Tell { name, arg } => (name.clone(), arg.clone()),
+        .Listen { name, .. } => (name.clone(), ""),
+    }
+    std.bytes.store_u32_le_slice(mut out, at, kind)
+    std.bytes.store_u32_le_slice(mut out, at + 4, id.to_u32())
+    std.bytes.store_u32_le_slice(mut out, at + 8, name.len().to_u32())
+    std.bytes.store_u32_le_slice(mut out, at + 12, arg.len().to_u32())
+    copy_to(name, mut out, at + 16)
+    copy_to(arg, mut out, at + 16 + name.len())
+    at += 16 + name.len() + arg.len()
+}

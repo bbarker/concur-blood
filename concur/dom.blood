@@ -1,0 +1,1327 @@
+// Written by tools/gen_dom.py. Change that and run it again.
+namespace concur
+
+/// Every name the page knows from the start. A record holds a name's place in this list.
+const NAMES: str = "a abbr address article aside audio b blockquote body br button canvas caption cite code col colgroup dd details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr i iframe img input ins kbd label legend li link main map mark menu menuitem meter nav noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp section select small source span strong style sub summary sup table tbody td textarea tfoot th thead time tr track u ul var video wbr svg:svg svg:animate svg:circle svg:clipPath svg:defs svg:desc svg:ellipse svg:filter svg:foreignObject svg:g svg:image svg:line svg:linearGradient svg:marker svg:mask svg:metadata svg:path svg:pattern svg:polygon svg:polyline svg:radialGradient svg:rect svg:stop svg:symbol svg:text svg:textPath svg:title svg:tspan svg:use svg:view class id title href src alt name type placeholder for role width height min max step tabindex target rel aria-hidden aria-label aria-live aria-checked aria-selected aria-expanded action method rows cols colspan rowspan maxlength lang dir draggable spellcheck autocomplete datetime pattern size wrap viewBox d fill stroke stroke-width cx cy r rx ry x y x1 y1 x2 y2 points transform opacity xmlns preserveAspectRatio text-anchor font-size offset stop-color disabled autofocus hidden readonly required open contenteditable click dblclick focus blur submit mousedown mouseup mouseover mouseout value checked selected indeterminate muted change keydown keyup keypress mousemove pointerdown pointerup pointermove pointercancel wheel scroll contextmenu touchstart touchend touchmove dragstart dragover dragend drop paste copy cut load error toggle animationend transitionend"
+
+const P_VALUE: u64 = 210
+const P_CHECKED: u64 = 211
+const E_INPUT: u64 = 42
+const E_CHANGE: u64 = 215
+const E_KEYDOWN: u64 = 216
+const E_CLICK: u64 = 201
+const T_BUTTON: u64 = 10
+const T_INPUT: u64 = 42
+const T_SPAN: u64 = 77
+const T_TEXTAREA: u64 = 86
+
+/// An `<a>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.a<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(0, body) }
+/// An `<a>` element.
+pub fn Node.a<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(0, body) }
+/// An `<a>` element around signals.
+pub fn Sig.a<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(0, body) }
+
+/// An `<abbr>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.abbr<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(1, body) }
+/// An `<abbr>` element.
+pub fn Node.abbr<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(1, body) }
+/// An `<abbr>` element around signals.
+pub fn Sig.abbr<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(1, body) }
+
+/// An `<address>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.address<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(2, body) }
+/// An `<address>` element.
+pub fn Node.address<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(2, body) }
+/// An `<address>` element around signals.
+pub fn Sig.address<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(2, body) }
+
+/// An `<article>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.article<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(3, body) }
+/// An `<article>` element.
+pub fn Node.article<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(3, body) }
+/// An `<article>` element around signals.
+pub fn Sig.article<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(3, body) }
+
+/// An `<aside>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.aside<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(4, body) }
+/// An `<aside>` element.
+pub fn Node.aside<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(4, body) }
+/// An `<aside>` element around signals.
+pub fn Sig.aside<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(4, body) }
+
+/// An `<audio>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.audio<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(5, body) }
+/// An `<audio>` element.
+pub fn Node.audio<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(5, body) }
+/// An `<audio>` element around signals.
+pub fn Sig.audio<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(5, body) }
+
+/// An `<b>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.b<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(6, body) }
+/// An `<b>` element.
+pub fn Node.b<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(6, body) }
+/// An `<b>` element around signals.
+pub fn Sig.b<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(6, body) }
+
+/// An `<blockquote>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.blockquote<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(7, body) }
+/// An `<blockquote>` element.
+pub fn Node.blockquote<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(7, body) }
+/// An `<blockquote>` element around signals.
+pub fn Sig.blockquote<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(7, body) }
+
+/// An `<body>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.body<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(8, body) }
+/// An `<body>` element.
+pub fn Node.body<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(8, body) }
+/// An `<body>` element around signals.
+pub fn Sig.body<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(8, body) }
+
+/// An `<br>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.br<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(9, body) }
+/// An `<br>` element.
+pub fn Node.br<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(9, body) }
+/// An `<br>` element around signals.
+pub fn Sig.br<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(9, body) }
+
+/// An `<button>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.button_with<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(10, body) }
+/// An `<button>` element.
+pub fn Node.button_with<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(10, body) }
+/// An `<button>` element around signals.
+pub fn Sig.button_with<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(10, body) }
+
+/// An `<canvas>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.canvas<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(11, body) }
+/// An `<canvas>` element.
+pub fn Node.canvas<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(11, body) }
+/// An `<canvas>` element around signals.
+pub fn Sig.canvas<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(11, body) }
+
+/// An `<caption>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.caption<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(12, body) }
+/// An `<caption>` element.
+pub fn Node.caption<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(12, body) }
+/// An `<caption>` element around signals.
+pub fn Sig.caption<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(12, body) }
+
+/// An `<cite>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.cite<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(13, body) }
+/// An `<cite>` element.
+pub fn Node.cite<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(13, body) }
+/// An `<cite>` element around signals.
+pub fn Sig.cite<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(13, body) }
+
+/// An `<code>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.code<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(14, body) }
+/// An `<code>` element.
+pub fn Node.code<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(14, body) }
+/// An `<code>` element around signals.
+pub fn Sig.code<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(14, body) }
+
+/// An `<col>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.col<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(15, body) }
+/// An `<col>` element.
+pub fn Node.col<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(15, body) }
+/// An `<col>` element around signals.
+pub fn Sig.col<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(15, body) }
+
+/// An `<colgroup>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.colgroup<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(16, body) }
+/// An `<colgroup>` element.
+pub fn Node.colgroup<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(16, body) }
+/// An `<colgroup>` element around signals.
+pub fn Sig.colgroup<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(16, body) }
+
+/// An `<dd>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.dd<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(17, body) }
+/// An `<dd>` element.
+pub fn Node.dd<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(17, body) }
+/// An `<dd>` element around signals.
+pub fn Sig.dd<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(17, body) }
+
+/// An `<details>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.details<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(18, body) }
+/// An `<details>` element.
+pub fn Node.details<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(18, body) }
+/// An `<details>` element around signals.
+pub fn Sig.details<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(18, body) }
+
+/// An `<dfn>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.dfn<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(19, body) }
+/// An `<dfn>` element.
+pub fn Node.dfn<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(19, body) }
+/// An `<dfn>` element around signals.
+pub fn Sig.dfn<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(19, body) }
+
+/// An `<dialog>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.dialog<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(20, body) }
+/// An `<dialog>` element.
+pub fn Node.dialog<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(20, body) }
+/// An `<dialog>` element around signals.
+pub fn Sig.dialog<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(20, body) }
+
+/// An `<div>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.div<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(21, body) }
+/// An `<div>` element.
+pub fn Node.div<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(21, body) }
+/// An `<div>` element around signals.
+pub fn Sig.div<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(21, body) }
+
+/// An `<dl>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.dl<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(22, body) }
+/// An `<dl>` element.
+pub fn Node.dl<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(22, body) }
+/// An `<dl>` element around signals.
+pub fn Sig.dl<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(22, body) }
+
+/// An `<dt>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.dt<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(23, body) }
+/// An `<dt>` element.
+pub fn Node.dt<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(23, body) }
+/// An `<dt>` element around signals.
+pub fn Sig.dt<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(23, body) }
+
+/// An `<em>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.em<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(24, body) }
+/// An `<em>` element.
+pub fn Node.em<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(24, body) }
+/// An `<em>` element around signals.
+pub fn Sig.em<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(24, body) }
+
+/// An `<embed>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.embed<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(25, body) }
+/// An `<embed>` element.
+pub fn Node.embed<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(25, body) }
+/// An `<embed>` element around signals.
+pub fn Sig.embed<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(25, body) }
+
+/// An `<fieldset>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.fieldset<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(26, body) }
+/// An `<fieldset>` element.
+pub fn Node.fieldset<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(26, body) }
+/// An `<fieldset>` element around signals.
+pub fn Sig.fieldset<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(26, body) }
+
+/// An `<figcaption>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.figcaption<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(27, body) }
+/// An `<figcaption>` element.
+pub fn Node.figcaption<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(27, body) }
+/// An `<figcaption>` element around signals.
+pub fn Sig.figcaption<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(27, body) }
+
+/// An `<figure>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.figure<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(28, body) }
+/// An `<figure>` element.
+pub fn Node.figure<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(28, body) }
+/// An `<figure>` element around signals.
+pub fn Sig.figure<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(28, body) }
+
+/// An `<footer>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.footer<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(29, body) }
+/// An `<footer>` element.
+pub fn Node.footer<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(29, body) }
+/// An `<footer>` element around signals.
+pub fn Sig.footer<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(29, body) }
+
+/// An `<form>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.form<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(30, body) }
+/// An `<form>` element.
+pub fn Node.form<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(30, body) }
+/// An `<form>` element around signals.
+pub fn Sig.form<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(30, body) }
+
+/// An `<h1>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.h1<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(31, body) }
+/// An `<h1>` element.
+pub fn Node.h1<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(31, body) }
+/// An `<h1>` element around signals.
+pub fn Sig.h1<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(31, body) }
+
+/// An `<h2>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.h2<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(32, body) }
+/// An `<h2>` element.
+pub fn Node.h2<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(32, body) }
+/// An `<h2>` element around signals.
+pub fn Sig.h2<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(32, body) }
+
+/// An `<h3>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.h3<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(33, body) }
+/// An `<h3>` element.
+pub fn Node.h3<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(33, body) }
+/// An `<h3>` element around signals.
+pub fn Sig.h3<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(33, body) }
+
+/// An `<h4>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.h4<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(34, body) }
+/// An `<h4>` element.
+pub fn Node.h4<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(34, body) }
+/// An `<h4>` element around signals.
+pub fn Sig.h4<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(34, body) }
+
+/// An `<h5>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.h5<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(35, body) }
+/// An `<h5>` element.
+pub fn Node.h5<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(35, body) }
+/// An `<h5>` element around signals.
+pub fn Sig.h5<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(35, body) }
+
+/// An `<h6>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.h6<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(36, body) }
+/// An `<h6>` element.
+pub fn Node.h6<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(36, body) }
+/// An `<h6>` element around signals.
+pub fn Sig.h6<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(36, body) }
+
+/// An `<header>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.header<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(37, body) }
+/// An `<header>` element.
+pub fn Node.header<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(37, body) }
+/// An `<header>` element around signals.
+pub fn Sig.header<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(37, body) }
+
+/// An `<hr>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.hr<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(38, body) }
+/// An `<hr>` element.
+pub fn Node.hr<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(38, body) }
+/// An `<hr>` element around signals.
+pub fn Sig.hr<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(38, body) }
+
+/// An `<i>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.i<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(39, body) }
+/// An `<i>` element.
+pub fn Node.i<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(39, body) }
+/// An `<i>` element around signals.
+pub fn Sig.i<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(39, body) }
+
+/// An `<iframe>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.iframe<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(40, body) }
+/// An `<iframe>` element.
+pub fn Node.iframe<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(40, body) }
+/// An `<iframe>` element around signals.
+pub fn Sig.iframe<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(40, body) }
+
+/// An `<img>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.img<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(41, body) }
+/// An `<img>` element.
+pub fn Node.img<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(41, body) }
+/// An `<img>` element around signals.
+pub fn Sig.img<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(41, body) }
+
+/// An `<input>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.input<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(42, body) }
+/// An `<input>` element.
+pub fn Node.input<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(42, body) }
+/// An `<input>` element around signals.
+pub fn Sig.input<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(42, body) }
+
+/// An `<ins>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.ins<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(43, body) }
+/// An `<ins>` element.
+pub fn Node.ins<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(43, body) }
+/// An `<ins>` element around signals.
+pub fn Sig.ins<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(43, body) }
+
+/// An `<kbd>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.kbd<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(44, body) }
+/// An `<kbd>` element.
+pub fn Node.kbd<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(44, body) }
+/// An `<kbd>` element around signals.
+pub fn Sig.kbd<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(44, body) }
+
+/// An `<label>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.label<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(45, body) }
+/// An `<label>` element.
+pub fn Node.label<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(45, body) }
+/// An `<label>` element around signals.
+pub fn Sig.label<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(45, body) }
+
+/// An `<legend>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.legend<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(46, body) }
+/// An `<legend>` element.
+pub fn Node.legend<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(46, body) }
+/// An `<legend>` element around signals.
+pub fn Sig.legend<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(46, body) }
+
+/// An `<li>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.li<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(47, body) }
+/// An `<li>` element.
+pub fn Node.li<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(47, body) }
+/// An `<li>` element around signals.
+pub fn Sig.li<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(47, body) }
+
+/// An `<link>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.link<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(48, body) }
+/// An `<link>` element.
+pub fn Node.link<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(48, body) }
+/// An `<link>` element around signals.
+pub fn Sig.link<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(48, body) }
+
+/// An `<main>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.main<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(49, body) }
+/// An `<main>` element.
+pub fn Node.main<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(49, body) }
+/// An `<main>` element around signals.
+pub fn Sig.main<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(49, body) }
+
+/// An `<map>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.html_map<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(50, body) }
+/// An `<map>` element.
+pub fn Node.html_map<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(50, body) }
+/// An `<map>` element around signals.
+pub fn Sig.html_map<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(50, body) }
+
+/// An `<mark>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.mark<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(51, body) }
+/// An `<mark>` element.
+pub fn Node.mark<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(51, body) }
+/// An `<mark>` element around signals.
+pub fn Sig.mark<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(51, body) }
+
+/// An `<menu>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.menu<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(52, body) }
+/// An `<menu>` element.
+pub fn Node.menu<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(52, body) }
+/// An `<menu>` element around signals.
+pub fn Sig.menu<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(52, body) }
+
+/// An `<menuitem>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.menuitem<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(53, body) }
+/// An `<menuitem>` element.
+pub fn Node.menuitem<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(53, body) }
+/// An `<menuitem>` element around signals.
+pub fn Sig.menuitem<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(53, body) }
+
+/// An `<meter>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.meter<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(54, body) }
+/// An `<meter>` element.
+pub fn Node.meter<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(54, body) }
+/// An `<meter>` element around signals.
+pub fn Sig.meter<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(54, body) }
+
+/// An `<nav>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.nav<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(55, body) }
+/// An `<nav>` element.
+pub fn Node.nav<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(55, body) }
+/// An `<nav>` element around signals.
+pub fn Sig.nav<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(55, body) }
+
+/// An `<noscript>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.noscript<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(56, body) }
+/// An `<noscript>` element.
+pub fn Node.noscript<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(56, body) }
+/// An `<noscript>` element around signals.
+pub fn Sig.noscript<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(56, body) }
+
+/// An `<object>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.html_object<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(57, body) }
+/// An `<object>` element.
+pub fn Node.html_object<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(57, body) }
+/// An `<object>` element around signals.
+pub fn Sig.html_object<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(57, body) }
+
+/// An `<ol>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.ol<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(58, body) }
+/// An `<ol>` element.
+pub fn Node.ol<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(58, body) }
+/// An `<ol>` element around signals.
+pub fn Sig.ol<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(58, body) }
+
+/// An `<optgroup>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.optgroup<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(59, body) }
+/// An `<optgroup>` element.
+pub fn Node.optgroup<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(59, body) }
+/// An `<optgroup>` element around signals.
+pub fn Sig.optgroup<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(59, body) }
+
+/// An `<option>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.option<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(60, body) }
+/// An `<option>` element.
+pub fn Node.option<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(60, body) }
+/// An `<option>` element around signals.
+pub fn Sig.option<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(60, body) }
+
+/// An `<output>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.output<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(61, body) }
+/// An `<output>` element.
+pub fn Node.output<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(61, body) }
+/// An `<output>` element around signals.
+pub fn Sig.output<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(61, body) }
+
+/// An `<p>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.p<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(62, body) }
+/// An `<p>` element.
+pub fn Node.p<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(62, body) }
+/// An `<p>` element around signals.
+pub fn Sig.p<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(62, body) }
+
+/// An `<param>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.param<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(63, body) }
+/// An `<param>` element.
+pub fn Node.param<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(63, body) }
+/// An `<param>` element around signals.
+pub fn Sig.param<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(63, body) }
+
+/// An `<picture>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.picture<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(64, body) }
+/// An `<picture>` element.
+pub fn Node.picture<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(64, body) }
+/// An `<picture>` element around signals.
+pub fn Sig.picture<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(64, body) }
+
+/// An `<pre>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.pre<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(65, body) }
+/// An `<pre>` element.
+pub fn Node.pre<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(65, body) }
+/// An `<pre>` element around signals.
+pub fn Sig.pre<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(65, body) }
+
+/// An `<progress>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.progress<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(66, body) }
+/// An `<progress>` element.
+pub fn Node.progress<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(66, body) }
+/// An `<progress>` element around signals.
+pub fn Sig.progress<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(66, body) }
+
+/// An `<q>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.q<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(67, body) }
+/// An `<q>` element.
+pub fn Node.q<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(67, body) }
+/// An `<q>` element around signals.
+pub fn Sig.q<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(67, body) }
+
+/// An `<rp>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.rp<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(68, body) }
+/// An `<rp>` element.
+pub fn Node.rp<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(68, body) }
+/// An `<rp>` element around signals.
+pub fn Sig.rp<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(68, body) }
+
+/// An `<rt>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.rt<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(69, body) }
+/// An `<rt>` element.
+pub fn Node.rt<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(69, body) }
+/// An `<rt>` element around signals.
+pub fn Sig.rt<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(69, body) }
+
+/// An `<ruby>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.ruby<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(70, body) }
+/// An `<ruby>` element.
+pub fn Node.ruby<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(70, body) }
+/// An `<ruby>` element around signals.
+pub fn Sig.ruby<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(70, body) }
+
+/// An `<s>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.s<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(71, body) }
+/// An `<s>` element.
+pub fn Node.s<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(71, body) }
+/// An `<s>` element around signals.
+pub fn Sig.s<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(71, body) }
+
+/// An `<samp>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.samp<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(72, body) }
+/// An `<samp>` element.
+pub fn Node.samp<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(72, body) }
+/// An `<samp>` element around signals.
+pub fn Sig.samp<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(72, body) }
+
+/// An `<section>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.section<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(73, body) }
+/// An `<section>` element.
+pub fn Node.section<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(73, body) }
+/// An `<section>` element around signals.
+pub fn Sig.section<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(73, body) }
+
+/// An `<select>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.select<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(74, body) }
+/// An `<select>` element.
+pub fn Node.select<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(74, body) }
+/// An `<select>` element around signals.
+pub fn Sig.select<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(74, body) }
+
+/// An `<small>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.small<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(75, body) }
+/// An `<small>` element.
+pub fn Node.small<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(75, body) }
+/// An `<small>` element around signals.
+pub fn Sig.small<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(75, body) }
+
+/// An `<source>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.source<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(76, body) }
+/// An `<source>` element.
+pub fn Node.source<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(76, body) }
+/// An `<source>` element around signals.
+pub fn Sig.source<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(76, body) }
+
+/// An `<span>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.span<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(77, body) }
+/// An `<span>` element.
+pub fn Node.span<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(77, body) }
+/// An `<span>` element around signals.
+pub fn Sig.span<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(77, body) }
+
+/// An `<strong>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.strong<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(78, body) }
+/// An `<strong>` element.
+pub fn Node.strong<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(78, body) }
+/// An `<strong>` element around signals.
+pub fn Sig.strong<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(78, body) }
+
+/// An `<style>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.html_style<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(79, body) }
+/// An `<style>` element.
+pub fn Node.html_style<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(79, body) }
+/// An `<style>` element around signals.
+pub fn Sig.html_style<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(79, body) }
+
+/// An `<sub>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.sub<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(80, body) }
+/// An `<sub>` element.
+pub fn Node.sub<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(80, body) }
+/// An `<sub>` element around signals.
+pub fn Sig.sub<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(80, body) }
+
+/// An `<summary>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.summary<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(81, body) }
+/// An `<summary>` element.
+pub fn Node.summary<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(81, body) }
+/// An `<summary>` element around signals.
+pub fn Sig.summary<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(81, body) }
+
+/// An `<sup>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.sup<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(82, body) }
+/// An `<sup>` element.
+pub fn Node.sup<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(82, body) }
+/// An `<sup>` element around signals.
+pub fn Sig.sup<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(82, body) }
+
+/// An `<table>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.table<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(83, body) }
+/// An `<table>` element.
+pub fn Node.table<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(83, body) }
+/// An `<table>` element around signals.
+pub fn Sig.table<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(83, body) }
+
+/// An `<tbody>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.tbody<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(84, body) }
+/// An `<tbody>` element.
+pub fn Node.tbody<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(84, body) }
+/// An `<tbody>` element around signals.
+pub fn Sig.tbody<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(84, body) }
+
+/// An `<td>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.td<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(85, body) }
+/// An `<td>` element.
+pub fn Node.td<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(85, body) }
+/// An `<td>` element around signals.
+pub fn Sig.td<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(85, body) }
+
+/// An `<textarea>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.textarea<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(86, body) }
+/// An `<textarea>` element.
+pub fn Node.textarea<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(86, body) }
+/// An `<textarea>` element around signals.
+pub fn Sig.textarea<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(86, body) }
+
+/// An `<tfoot>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.tfoot<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(87, body) }
+/// An `<tfoot>` element.
+pub fn Node.tfoot<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(87, body) }
+/// An `<tfoot>` element around signals.
+pub fn Sig.tfoot<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(87, body) }
+
+/// An `<th>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.th<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(88, body) }
+/// An `<th>` element.
+pub fn Node.th<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(88, body) }
+/// An `<th>` element around signals.
+pub fn Sig.th<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(88, body) }
+
+/// An `<thead>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.thead<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(89, body) }
+/// An `<thead>` element.
+pub fn Node.thead<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(89, body) }
+/// An `<thead>` element around signals.
+pub fn Sig.thead<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(89, body) }
+
+/// An `<time>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.time<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(90, body) }
+/// An `<time>` element.
+pub fn Node.time<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(90, body) }
+/// An `<time>` element around signals.
+pub fn Sig.time<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(90, body) }
+
+/// An `<tr>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.tr<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(91, body) }
+/// An `<tr>` element.
+pub fn Node.tr<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(91, body) }
+/// An `<tr>` element around signals.
+pub fn Sig.tr<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(91, body) }
+
+/// An `<track>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.track<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(92, body) }
+/// An `<track>` element.
+pub fn Node.track<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(92, body) }
+/// An `<track>` element around signals.
+pub fn Sig.track<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(92, body) }
+
+/// An `<u>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.u<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(93, body) }
+/// An `<u>` element.
+pub fn Node.u<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(93, body) }
+/// An `<u>` element around signals.
+pub fn Sig.u<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(93, body) }
+
+/// An `<ul>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.ul<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(94, body) }
+/// An `<ul>` element.
+pub fn Node.ul<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(94, body) }
+/// An `<ul>` element around signals.
+pub fn Sig.ul<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(94, body) }
+
+/// An `<var>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.var<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(95, body) }
+/// An `<var>` element.
+pub fn Node.var<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(95, body) }
+/// An `<var>` element around signals.
+pub fn Sig.var<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(95, body) }
+
+/// An `<video>` element as a step: shows its contents until one of them finishes.
+pub fn Ui.video<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(96, body) }
+/// An `<video>` element.
+pub fn Node.video<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(96, body) }
+/// An `<video>` element around signals.
+pub fn Sig.video<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(96, body) }
+
+/// An `<wbr>` element as a step: shows its attributes until one of them finishes.
+pub fn Ui.wbr<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(97, body) }
+/// An `<wbr>` element.
+pub fn Node.wbr<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(97, body) }
+/// An `<wbr>` element around signals.
+pub fn Sig.wbr<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(97, body) }
+
+/// An `<svg>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(98, body) }
+/// An `<svg>` (SVG) element.
+pub fn Node.svg<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(98, body) }
+/// An `<svg>` (SVG) element around signals.
+pub fn Sig.svg<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(98, body) }
+
+/// An `<animate>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_animate<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(99, body) }
+/// An `<animate>` (SVG) element.
+pub fn Node.svg_animate<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(99, body) }
+/// An `<animate>` (SVG) element around signals.
+pub fn Sig.svg_animate<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(99, body) }
+
+/// An `<circle>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_circle<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(100, body) }
+/// An `<circle>` (SVG) element.
+pub fn Node.svg_circle<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(100, body) }
+/// An `<circle>` (SVG) element around signals.
+pub fn Sig.svg_circle<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(100, body) }
+
+/// An `<clipPath>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_clip_path<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(101, body) }
+/// An `<clipPath>` (SVG) element.
+pub fn Node.svg_clip_path<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(101, body) }
+/// An `<clipPath>` (SVG) element around signals.
+pub fn Sig.svg_clip_path<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(101, body) }
+
+/// An `<defs>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_defs<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(102, body) }
+/// An `<defs>` (SVG) element.
+pub fn Node.svg_defs<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(102, body) }
+/// An `<defs>` (SVG) element around signals.
+pub fn Sig.svg_defs<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(102, body) }
+
+/// An `<desc>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_desc<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(103, body) }
+/// An `<desc>` (SVG) element.
+pub fn Node.svg_desc<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(103, body) }
+/// An `<desc>` (SVG) element around signals.
+pub fn Sig.svg_desc<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(103, body) }
+
+/// An `<ellipse>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_ellipse<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(104, body) }
+/// An `<ellipse>` (SVG) element.
+pub fn Node.svg_ellipse<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(104, body) }
+/// An `<ellipse>` (SVG) element around signals.
+pub fn Sig.svg_ellipse<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(104, body) }
+
+/// An `<filter>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_filter<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(105, body) }
+/// An `<filter>` (SVG) element.
+pub fn Node.svg_filter<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(105, body) }
+/// An `<filter>` (SVG) element around signals.
+pub fn Sig.svg_filter<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(105, body) }
+
+/// An `<foreignObject>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_foreign_object<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(106, body) }
+/// An `<foreignObject>` (SVG) element.
+pub fn Node.svg_foreign_object<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(106, body) }
+/// An `<foreignObject>` (SVG) element around signals.
+pub fn Sig.svg_foreign_object<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(106, body) }
+
+/// An `<g>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_g<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(107, body) }
+/// An `<g>` (SVG) element.
+pub fn Node.svg_g<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(107, body) }
+/// An `<g>` (SVG) element around signals.
+pub fn Sig.svg_g<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(107, body) }
+
+/// An `<image>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_image<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(108, body) }
+/// An `<image>` (SVG) element.
+pub fn Node.svg_image<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(108, body) }
+/// An `<image>` (SVG) element around signals.
+pub fn Sig.svg_image<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(108, body) }
+
+/// An `<line>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_line<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(109, body) }
+/// An `<line>` (SVG) element.
+pub fn Node.svg_line<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(109, body) }
+/// An `<line>` (SVG) element around signals.
+pub fn Sig.svg_line<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(109, body) }
+
+/// An `<linearGradient>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_linear_gradient<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(110, body) }
+/// An `<linearGradient>` (SVG) element.
+pub fn Node.svg_linear_gradient<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(110, body) }
+/// An `<linearGradient>` (SVG) element around signals.
+pub fn Sig.svg_linear_gradient<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(110, body) }
+
+/// An `<marker>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_marker<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(111, body) }
+/// An `<marker>` (SVG) element.
+pub fn Node.svg_marker<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(111, body) }
+/// An `<marker>` (SVG) element around signals.
+pub fn Sig.svg_marker<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(111, body) }
+
+/// An `<mask>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_mask<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(112, body) }
+/// An `<mask>` (SVG) element.
+pub fn Node.svg_mask<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(112, body) }
+/// An `<mask>` (SVG) element around signals.
+pub fn Sig.svg_mask<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(112, body) }
+
+/// An `<metadata>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_metadata<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(113, body) }
+/// An `<metadata>` (SVG) element.
+pub fn Node.svg_metadata<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(113, body) }
+/// An `<metadata>` (SVG) element around signals.
+pub fn Sig.svg_metadata<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(113, body) }
+
+/// An `<path>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_path<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(114, body) }
+/// An `<path>` (SVG) element.
+pub fn Node.svg_path<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(114, body) }
+/// An `<path>` (SVG) element around signals.
+pub fn Sig.svg_path<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(114, body) }
+
+/// An `<pattern>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_pattern<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(115, body) }
+/// An `<pattern>` (SVG) element.
+pub fn Node.svg_pattern<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(115, body) }
+/// An `<pattern>` (SVG) element around signals.
+pub fn Sig.svg_pattern<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(115, body) }
+
+/// An `<polygon>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_polygon<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(116, body) }
+/// An `<polygon>` (SVG) element.
+pub fn Node.svg_polygon<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(116, body) }
+/// An `<polygon>` (SVG) element around signals.
+pub fn Sig.svg_polygon<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(116, body) }
+
+/// An `<polyline>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_polyline<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(117, body) }
+/// An `<polyline>` (SVG) element.
+pub fn Node.svg_polyline<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(117, body) }
+/// An `<polyline>` (SVG) element around signals.
+pub fn Sig.svg_polyline<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(117, body) }
+
+/// An `<radialGradient>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_radial_gradient<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(118, body) }
+/// An `<radialGradient>` (SVG) element.
+pub fn Node.svg_radial_gradient<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(118, body) }
+/// An `<radialGradient>` (SVG) element around signals.
+pub fn Sig.svg_radial_gradient<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(118, body) }
+
+/// An `<rect>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_rect<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(119, body) }
+/// An `<rect>` (SVG) element.
+pub fn Node.svg_rect<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(119, body) }
+/// An `<rect>` (SVG) element around signals.
+pub fn Sig.svg_rect<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(119, body) }
+
+/// An `<stop>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_stop<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(120, body) }
+/// An `<stop>` (SVG) element.
+pub fn Node.svg_stop<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(120, body) }
+/// An `<stop>` (SVG) element around signals.
+pub fn Sig.svg_stop<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(120, body) }
+
+/// An `<symbol>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_symbol<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(121, body) }
+/// An `<symbol>` (SVG) element.
+pub fn Node.svg_symbol<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(121, body) }
+/// An `<symbol>` (SVG) element around signals.
+pub fn Sig.svg_symbol<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(121, body) }
+
+/// An `<text>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_text<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(122, body) }
+/// An `<text>` (SVG) element.
+pub fn Node.svg_text<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(122, body) }
+/// An `<text>` (SVG) element around signals.
+pub fn Sig.svg_text<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(122, body) }
+
+/// An `<textPath>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_text_path<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(123, body) }
+/// An `<textPath>` (SVG) element.
+pub fn Node.svg_text_path<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(123, body) }
+/// An `<textPath>` (SVG) element around signals.
+pub fn Sig.svg_text_path<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(123, body) }
+
+/// An `<title>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_title<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(124, body) }
+/// An `<title>` (SVG) element.
+pub fn Node.svg_title<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(124, body) }
+/// An `<title>` (SVG) element around signals.
+pub fn Sig.svg_title<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(124, body) }
+
+/// An `<tspan>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_tspan<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(125, body) }
+/// An `<tspan>` (SVG) element.
+pub fn Node.svg_tspan<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(125, body) }
+/// An `<tspan>` (SVG) element around signals.
+pub fn Sig.svg_tspan<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(125, body) }
+
+/// An `<use>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_use<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(126, body) }
+/// An `<use>` (SVG) element.
+pub fn Node.svg_use<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(126, body) }
+/// An `<use>` (SVG) element around signals.
+pub fn Sig.svg_use<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(126, body) }
+
+/// An `<view>` (SVG) element as a step: shows its contents until one of them finishes.
+pub fn Ui.svg_view<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> { ui.element(127, body) }
+/// An `<view>` (SVG) element.
+pub fn Node.svg_view<A>(mut n: Node<A>, body: (mut Node<A>) -> ()) { n.element(127, body) }
+/// An `<view>` (SVG) element around signals.
+pub fn Sig.svg_view<A>(mut s: Sig, body: (mut Sig) -> A) -> A { s.element(127, body) }
+
+/// The element's classes, separated by spaces.
+pub fn Node.class<A>(mut n: Node<A>, value: str) { n.put_attr(128, value) }
+/// The element's classes, separated by spaces.
+pub fn Sig.class(mut s: Sig, value: str) { s.ui.put_attr(128, value) }
+
+/// The element's id.
+pub fn Node.id<A>(mut n: Node<A>, value: str) { n.put_attr(129, value) }
+/// The element's id.
+pub fn Sig.id(mut s: Sig, value: str) { s.ui.put_attr(129, value) }
+
+/// Inline styles, as CSS text.
+pub fn Node.style<A>(mut n: Node<A>, value: str) { n.put_attr(79, value) }
+/// Inline styles, as CSS text.
+pub fn Sig.style(mut s: Sig, value: str) { s.ui.put_attr(79, value) }
+
+/// The text shown when the pointer rests on the element.
+pub fn Node.title<A>(mut n: Node<A>, value: str) { n.put_attr(130, value) }
+/// The text shown when the pointer rests on the element.
+pub fn Sig.title(mut s: Sig, value: str) { s.ui.put_attr(130, value) }
+
+/// Where a link goes.
+pub fn Node.href<A>(mut n: Node<A>, value: str) { n.put_attr(131, value) }
+/// Where a link goes.
+pub fn Sig.href(mut s: Sig, value: str) { s.ui.put_attr(131, value) }
+
+/// Where the content comes from.
+pub fn Node.src<A>(mut n: Node<A>, value: str) { n.put_attr(132, value) }
+/// Where the content comes from.
+pub fn Sig.src(mut s: Sig, value: str) { s.ui.put_attr(132, value) }
+
+/// What an image shows, in words.
+pub fn Node.alt<A>(mut n: Node<A>, value: str) { n.put_attr(133, value) }
+/// What an image shows, in words.
+pub fn Sig.alt(mut s: Sig, value: str) { s.ui.put_attr(133, value) }
+
+/// The name of a form field.
+pub fn Node.name<A>(mut n: Node<A>, value: str) { n.put_attr(134, value) }
+/// The name of a form field.
+pub fn Sig.name(mut s: Sig, value: str) { s.ui.put_attr(134, value) }
+
+/// The `type` attribute: what kind of input or button this is.
+pub fn Node.kind<A>(mut n: Node<A>, value: str) { n.put_attr(135, value) }
+/// The `type` attribute: what kind of input or button this is.
+pub fn Sig.kind(mut s: Sig, value: str) { s.ui.put_attr(135, value) }
+
+/// The hint in an empty field.
+pub fn Node.placeholder<A>(mut n: Node<A>, value: str) { n.put_attr(136, value) }
+/// The hint in an empty field.
+pub fn Sig.placeholder(mut s: Sig, value: str) { s.ui.put_attr(136, value) }
+
+/// The id of the field this label is for.
+pub fn Node.html_for<A>(mut n: Node<A>, value: str) { n.put_attr(137, value) }
+/// The id of the field this label is for.
+pub fn Sig.html_for(mut s: Sig, value: str) { s.ui.put_attr(137, value) }
+
+/// The element's role for assistive technology.
+pub fn Node.role<A>(mut n: Node<A>, value: str) { n.put_attr(138, value) }
+/// The element's role for assistive technology.
+pub fn Sig.role(mut s: Sig, value: str) { s.ui.put_attr(138, value) }
+
+/// The width, in pixels.
+pub fn Node.width<A>(mut n: Node<A>, value: str) { n.put_attr(139, value) }
+/// The width, in pixels.
+pub fn Sig.width(mut s: Sig, value: str) { s.ui.put_attr(139, value) }
+
+/// The height, in pixels.
+pub fn Node.height<A>(mut n: Node<A>, value: str) { n.put_attr(140, value) }
+/// The height, in pixels.
+pub fn Sig.height(mut s: Sig, value: str) { s.ui.put_attr(140, value) }
+
+/// The smallest value allowed.
+pub fn Node.min<A>(mut n: Node<A>, value: str) { n.put_attr(141, value) }
+/// The smallest value allowed.
+pub fn Sig.min(mut s: Sig, value: str) { s.ui.put_attr(141, value) }
+
+/// The largest value allowed.
+pub fn Node.max<A>(mut n: Node<A>, value: str) { n.put_attr(142, value) }
+/// The largest value allowed.
+pub fn Sig.max(mut s: Sig, value: str) { s.ui.put_attr(142, value) }
+
+/// The `step` attribute: how far apart allowed values are.
+pub fn Node.step_size<A>(mut n: Node<A>, value: str) { n.put_attr(143, value) }
+/// The `step` attribute: how far apart allowed values are.
+pub fn Sig.step_size(mut s: Sig, value: str) { s.ui.put_attr(143, value) }
+
+/// The element's place in the tab order.
+pub fn Node.tab_index<A>(mut n: Node<A>, value: str) { n.put_attr(144, value) }
+/// The element's place in the tab order.
+pub fn Sig.tab_index(mut s: Sig, value: str) { s.ui.put_attr(144, value) }
+
+/// Where to open a link.
+pub fn Node.target<A>(mut n: Node<A>, value: str) { n.put_attr(145, value) }
+/// Where to open a link.
+pub fn Sig.target(mut s: Sig, value: str) { s.ui.put_attr(145, value) }
+
+/// How a link's target relates to this page.
+pub fn Node.rel<A>(mut n: Node<A>, value: str) { n.put_attr(146, value) }
+/// How a link's target relates to this page.
+pub fn Sig.rel(mut s: Sig, value: str) { s.ui.put_attr(146, value) }
+
+/// The `aria-hidden` attribute.
+pub fn Node.aria_hidden<A>(mut n: Node<A>, value: str) { n.put_attr(147, value) }
+/// The `aria-hidden` attribute.
+pub fn Sig.aria_hidden(mut s: Sig, value: str) { s.ui.put_attr(147, value) }
+
+/// The `aria-label` attribute.
+pub fn Node.aria_label<A>(mut n: Node<A>, value: str) { n.put_attr(148, value) }
+/// The `aria-label` attribute.
+pub fn Sig.aria_label(mut s: Sig, value: str) { s.ui.put_attr(148, value) }
+
+/// The `aria-live` attribute.
+pub fn Node.aria_live<A>(mut n: Node<A>, value: str) { n.put_attr(149, value) }
+/// The `aria-live` attribute.
+pub fn Sig.aria_live(mut s: Sig, value: str) { s.ui.put_attr(149, value) }
+
+/// The `aria-checked` attribute.
+pub fn Node.aria_checked<A>(mut n: Node<A>, value: str) { n.put_attr(150, value) }
+/// The `aria-checked` attribute.
+pub fn Sig.aria_checked(mut s: Sig, value: str) { s.ui.put_attr(150, value) }
+
+/// The `aria-selected` attribute.
+pub fn Node.aria_selected<A>(mut n: Node<A>, value: str) { n.put_attr(151, value) }
+/// The `aria-selected` attribute.
+pub fn Sig.aria_selected(mut s: Sig, value: str) { s.ui.put_attr(151, value) }
+
+/// The `aria-expanded` attribute.
+pub fn Node.aria_expanded<A>(mut n: Node<A>, value: str) { n.put_attr(152, value) }
+/// The `aria-expanded` attribute.
+pub fn Sig.aria_expanded(mut s: Sig, value: str) { s.ui.put_attr(152, value) }
+
+/// The `action` attribute.
+pub fn Node.action<A>(mut n: Node<A>, value: str) { n.put_attr(153, value) }
+/// The `action` attribute.
+pub fn Sig.action(mut s: Sig, value: str) { s.ui.put_attr(153, value) }
+
+/// The `method` attribute.
+pub fn Node.method<A>(mut n: Node<A>, value: str) { n.put_attr(154, value) }
+/// The `method` attribute.
+pub fn Sig.method(mut s: Sig, value: str) { s.ui.put_attr(154, value) }
+
+/// The `rows` attribute.
+pub fn Node.rows<A>(mut n: Node<A>, value: str) { n.put_attr(155, value) }
+/// The `rows` attribute.
+pub fn Sig.rows(mut s: Sig, value: str) { s.ui.put_attr(155, value) }
+
+/// The `cols` attribute.
+pub fn Node.cols<A>(mut n: Node<A>, value: str) { n.put_attr(156, value) }
+/// The `cols` attribute.
+pub fn Sig.cols(mut s: Sig, value: str) { s.ui.put_attr(156, value) }
+
+/// The `colspan` attribute.
+pub fn Node.colspan<A>(mut n: Node<A>, value: str) { n.put_attr(157, value) }
+/// The `colspan` attribute.
+pub fn Sig.colspan(mut s: Sig, value: str) { s.ui.put_attr(157, value) }
+
+/// The `rowspan` attribute.
+pub fn Node.rowspan<A>(mut n: Node<A>, value: str) { n.put_attr(158, value) }
+/// The `rowspan` attribute.
+pub fn Sig.rowspan(mut s: Sig, value: str) { s.ui.put_attr(158, value) }
+
+/// The `maxlength` attribute.
+pub fn Node.maxlength<A>(mut n: Node<A>, value: str) { n.put_attr(159, value) }
+/// The `maxlength` attribute.
+pub fn Sig.maxlength(mut s: Sig, value: str) { s.ui.put_attr(159, value) }
+
+/// The `lang` attribute.
+pub fn Node.lang<A>(mut n: Node<A>, value: str) { n.put_attr(160, value) }
+/// The `lang` attribute.
+pub fn Sig.lang(mut s: Sig, value: str) { s.ui.put_attr(160, value) }
+
+/// The `dir` attribute.
+pub fn Node.dir<A>(mut n: Node<A>, value: str) { n.put_attr(161, value) }
+/// The `dir` attribute.
+pub fn Sig.dir(mut s: Sig, value: str) { s.ui.put_attr(161, value) }
+
+/// The `draggable` attribute.
+pub fn Node.draggable<A>(mut n: Node<A>, value: str) { n.put_attr(162, value) }
+/// The `draggable` attribute.
+pub fn Sig.draggable(mut s: Sig, value: str) { s.ui.put_attr(162, value) }
+
+/// The `spellcheck` attribute.
+pub fn Node.spellcheck<A>(mut n: Node<A>, value: str) { n.put_attr(163, value) }
+/// The `spellcheck` attribute.
+pub fn Sig.spellcheck(mut s: Sig, value: str) { s.ui.put_attr(163, value) }
+
+/// The `autocomplete` attribute.
+pub fn Node.autocomplete<A>(mut n: Node<A>, value: str) { n.put_attr(164, value) }
+/// The `autocomplete` attribute.
+pub fn Sig.autocomplete(mut s: Sig, value: str) { s.ui.put_attr(164, value) }
+
+/// The `datetime` attribute.
+pub fn Node.datetime<A>(mut n: Node<A>, value: str) { n.put_attr(165, value) }
+/// The `datetime` attribute.
+pub fn Sig.datetime(mut s: Sig, value: str) { s.ui.put_attr(165, value) }
+
+/// The `pattern` attribute.
+pub fn Node.pattern<A>(mut n: Node<A>, value: str) { n.put_attr(166, value) }
+/// The `pattern` attribute.
+pub fn Sig.pattern(mut s: Sig, value: str) { s.ui.put_attr(166, value) }
+
+/// The `size` attribute.
+pub fn Node.size<A>(mut n: Node<A>, value: str) { n.put_attr(167, value) }
+/// The `size` attribute.
+pub fn Sig.size(mut s: Sig, value: str) { s.ui.put_attr(167, value) }
+
+/// The `wrap` attribute.
+pub fn Node.wrap<A>(mut n: Node<A>, value: str) { n.put_attr(168, value) }
+/// The `wrap` attribute.
+pub fn Sig.wrap(mut s: Sig, value: str) { s.ui.put_attr(168, value) }
+
+/// The `viewBox` attribute.
+pub fn Node.view_box<A>(mut n: Node<A>, value: str) { n.put_attr(169, value) }
+/// The `viewBox` attribute.
+pub fn Sig.view_box(mut s: Sig, value: str) { s.ui.put_attr(169, value) }
+
+/// The `d` attribute.
+pub fn Node.d<A>(mut n: Node<A>, value: str) { n.put_attr(170, value) }
+/// The `d` attribute.
+pub fn Sig.d(mut s: Sig, value: str) { s.ui.put_attr(170, value) }
+
+/// The `fill` attribute.
+pub fn Node.fill<A>(mut n: Node<A>, value: str) { n.put_attr(171, value) }
+/// The `fill` attribute.
+pub fn Sig.fill(mut s: Sig, value: str) { s.ui.put_attr(171, value) }
+
+/// The `stroke` attribute.
+pub fn Node.stroke<A>(mut n: Node<A>, value: str) { n.put_attr(172, value) }
+/// The `stroke` attribute.
+pub fn Sig.stroke(mut s: Sig, value: str) { s.ui.put_attr(172, value) }
+
+/// The `stroke-width` attribute.
+pub fn Node.stroke_width<A>(mut n: Node<A>, value: str) { n.put_attr(173, value) }
+/// The `stroke-width` attribute.
+pub fn Sig.stroke_width(mut s: Sig, value: str) { s.ui.put_attr(173, value) }
+
+/// The `cx` attribute.
+pub fn Node.cx<A>(mut n: Node<A>, value: str) { n.put_attr(174, value) }
+/// The `cx` attribute.
+pub fn Sig.cx(mut s: Sig, value: str) { s.ui.put_attr(174, value) }
+
+/// The `cy` attribute.
+pub fn Node.cy<A>(mut n: Node<A>, value: str) { n.put_attr(175, value) }
+/// The `cy` attribute.
+pub fn Sig.cy(mut s: Sig, value: str) { s.ui.put_attr(175, value) }
+
+/// The `r` attribute.
+pub fn Node.r<A>(mut n: Node<A>, value: str) { n.put_attr(176, value) }
+/// The `r` attribute.
+pub fn Sig.r(mut s: Sig, value: str) { s.ui.put_attr(176, value) }
+
+/// The `rx` attribute.
+pub fn Node.rx<A>(mut n: Node<A>, value: str) { n.put_attr(177, value) }
+/// The `rx` attribute.
+pub fn Sig.rx(mut s: Sig, value: str) { s.ui.put_attr(177, value) }
+
+/// The `ry` attribute.
+pub fn Node.ry<A>(mut n: Node<A>, value: str) { n.put_attr(178, value) }
+/// The `ry` attribute.
+pub fn Sig.ry(mut s: Sig, value: str) { s.ui.put_attr(178, value) }
+
+/// The `x` attribute.
+pub fn Node.x<A>(mut n: Node<A>, value: str) { n.put_attr(179, value) }
+/// The `x` attribute.
+pub fn Sig.x(mut s: Sig, value: str) { s.ui.put_attr(179, value) }
+
+/// The `y` attribute.
+pub fn Node.y<A>(mut n: Node<A>, value: str) { n.put_attr(180, value) }
+/// The `y` attribute.
+pub fn Sig.y(mut s: Sig, value: str) { s.ui.put_attr(180, value) }
+
+/// The `x1` attribute.
+pub fn Node.x1<A>(mut n: Node<A>, value: str) { n.put_attr(181, value) }
+/// The `x1` attribute.
+pub fn Sig.x1(mut s: Sig, value: str) { s.ui.put_attr(181, value) }
+
+/// The `y1` attribute.
+pub fn Node.y1<A>(mut n: Node<A>, value: str) { n.put_attr(182, value) }
+/// The `y1` attribute.
+pub fn Sig.y1(mut s: Sig, value: str) { s.ui.put_attr(182, value) }
+
+/// The `x2` attribute.
+pub fn Node.x2<A>(mut n: Node<A>, value: str) { n.put_attr(183, value) }
+/// The `x2` attribute.
+pub fn Sig.x2(mut s: Sig, value: str) { s.ui.put_attr(183, value) }
+
+/// The `y2` attribute.
+pub fn Node.y2<A>(mut n: Node<A>, value: str) { n.put_attr(184, value) }
+/// The `y2` attribute.
+pub fn Sig.y2(mut s: Sig, value: str) { s.ui.put_attr(184, value) }
+
+/// The `points` attribute.
+pub fn Node.points<A>(mut n: Node<A>, value: str) { n.put_attr(185, value) }
+/// The `points` attribute.
+pub fn Sig.points(mut s: Sig, value: str) { s.ui.put_attr(185, value) }
+
+/// The `transform` attribute.
+pub fn Node.transform<A>(mut n: Node<A>, value: str) { n.put_attr(186, value) }
+/// The `transform` attribute.
+pub fn Sig.transform(mut s: Sig, value: str) { s.ui.put_attr(186, value) }
+
+/// The `opacity` attribute.
+pub fn Node.opacity<A>(mut n: Node<A>, value: str) { n.put_attr(187, value) }
+/// The `opacity` attribute.
+pub fn Sig.opacity(mut s: Sig, value: str) { s.ui.put_attr(187, value) }
+
+/// The `xmlns` attribute.
+pub fn Node.xmlns<A>(mut n: Node<A>, value: str) { n.put_attr(188, value) }
+/// The `xmlns` attribute.
+pub fn Sig.xmlns(mut s: Sig, value: str) { s.ui.put_attr(188, value) }
+
+/// The `preserveAspectRatio` attribute.
+pub fn Node.preserve_aspect_ratio<A>(mut n: Node<A>, value: str) { n.put_attr(189, value) }
+/// The `preserveAspectRatio` attribute.
+pub fn Sig.preserve_aspect_ratio(mut s: Sig, value: str) { s.ui.put_attr(189, value) }
+
+/// The `text-anchor` attribute.
+pub fn Node.text_anchor<A>(mut n: Node<A>, value: str) { n.put_attr(190, value) }
+/// The `text-anchor` attribute.
+pub fn Sig.text_anchor(mut s: Sig, value: str) { s.ui.put_attr(190, value) }
+
+/// The `font-size` attribute.
+pub fn Node.font_size<A>(mut n: Node<A>, value: str) { n.put_attr(191, value) }
+/// The `font-size` attribute.
+pub fn Sig.font_size(mut s: Sig, value: str) { s.ui.put_attr(191, value) }
+
+/// The `offset` attribute.
+pub fn Node.offset<A>(mut n: Node<A>, value: str) { n.put_attr(192, value) }
+/// The `offset` attribute.
+pub fn Sig.offset(mut s: Sig, value: str) { s.ui.put_attr(192, value) }
+
+/// The `stop-color` attribute.
+pub fn Node.stop_color<A>(mut n: Node<A>, value: str) { n.put_attr(193, value) }
+/// The `stop-color` attribute.
+pub fn Sig.stop_color(mut s: Sig, value: str) { s.ui.put_attr(193, value) }
+
+/// Whether the element is switched off.
+pub fn Node.disabled<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(194, "") } }
+/// Whether the element is switched off.
+pub fn Sig.disabled(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(194, "") } }
+
+/// Whether the field takes the focus when it appears.
+pub fn Node.autofocus<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(195, "") } }
+/// Whether the field takes the focus when it appears.
+pub fn Sig.autofocus(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(195, "") } }
+
+/// Whether the element is hidden.
+pub fn Node.hidden<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(196, "") } }
+/// Whether the element is hidden.
+pub fn Sig.hidden(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(196, "") } }
+
+/// Whether the field can only be read.
+pub fn Node.read_only<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(197, "") } }
+/// Whether the field can only be read.
+pub fn Sig.read_only(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(197, "") } }
+
+/// Whether the field must be filled in.
+pub fn Node.required<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(198, "") } }
+/// Whether the field must be filled in.
+pub fn Sig.required(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(198, "") } }
+
+/// Whether a `details` element shows its contents.
+pub fn Node.open<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(199, "") } }
+/// Whether a `details` element shows its contents.
+pub fn Sig.open(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(199, "") } }
+
+/// Whether the element's text can be edited in place.
+pub fn Node.content_editable<A>(mut n: Node<A>, yes: bool) { if yes { n.put_attr(200, "") } }
+/// Whether the element's text can be edited in place.
+pub fn Sig.content_editable(mut s: Sig, yes: bool) { if yes { s.ui.put_attr(200, "") } }
+
+/// Finishes with `value` when the element is clicked.
+pub fn Node.on_click<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 201, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is double-clicked.
+pub fn Node.on_double_click<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 202, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is given the focus.
+pub fn Node.on_focus<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 203, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is left by the focus.
+pub fn Node.on_blur<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 204, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is submitted; the page is not reloaded.
+pub fn Node.on_submit<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 205, F_PREVENT) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is pressed with the mouse.
+pub fn Node.on_mouse_down<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 206, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is released by the mouse.
+pub fn Node.on_mouse_up<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 207, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is entered by the pointer.
+pub fn Node.on_mouse_over<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 208, 0) { n.won = .Some(value()) }
+}
+
+/// Finishes with `value` when the element is left by the pointer.
+pub fn Node.on_mouse_out<A>(mut n: Node<A>, value: () -> A) {
+    if n.ui.fires(n.won.is_some(), 209, 0) { n.won = .Some(value()) }
+}

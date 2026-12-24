@@ -1,0 +1,38 @@
+/// Times the table app without a page: `blood run --release profile.main`.
+namespace profile
+
+struct Bench { ui: concur.Ui, patch: concur.Patch }
+
+fn Bench.click(mut b: Bench, path: [u32]) {
+    let handlers = b.ui.handlers(path, b.ui.event_id("click"))
+    let _ = b.ui.deliver(handlers, concur.Event.none()) { ui => bench.app(mut ui, 0) }
+    b.patch.draw(mut b.ui)
+}
+
+fn Bench.time(mut b: Bench, name: str, count: u64, path: [u32], undo: [u32]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let total: u64 = 0
+    for _ in 0..count {
+        let start = std.perf.now_ns()
+        b.click(path)
+        total += std.perf.now_ns() - start
+        if undo.len > 0 { b.click(undo) }
+    }
+    std.sys.Stdio.write_out("$name: ${total / count / 1000} us\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = Bench { ui: concur.Ui.new(), patch: concur.Patch.new() }
+    b.ui.run { ui => bench.app(mut ui, 0) }
+    b.patch.draw(mut b.ui)
+    let button: [u32; 7] = [0, 0, 0, 1, 0, 0, 0]
+    let clear: [u32; 7] = [0, 0, 0, 1, 0, 4, 0]
+    let swap: [u32; 7] = [0, 0, 0, 1, 0, 5, 0]
+    let update: [u32; 7] = [0, 0, 0, 1, 0, 3, 0]
+    let one: [u32; 6] = [0, 1, 0, 1, 1, 0]
+    b.time("create", 2000, button, clear)?
+    b.click(button)
+    b.time("swap", 20000, swap, [])?
+    b.time("select", 20000, one, [])?
+    b.time("update", 10, update, [])?
+    0
+}

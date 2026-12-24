@@ -1,0 +1,504 @@
+/// The difference between two frames, as instructions for the page.
+///
+/// The page keeps no table of nodes. It has a cursor: a parent, and the child that comes next (or
+/// nothing, after the last child). Instructions move the cursor through the tree in document
+/// order, so nodes that did not change cost nothing but a step over them.
+///
+/// Every instruction is one word: the code in the low 5 bits and a number above it. Text is sent
+/// apart, all of it in one run, and an instruction holds how many UTF-16 units of it to take.
+namespace concur
+
+/// Step over `n` children.
+const O_SKIP: u32 = 0
+/// Go into the next child.
+const O_ENTER: u32 = 1
+/// Go out `n` times, to the child after the one we were in.
+const O_LEAVE: u32 = 2
+/// Change the next child, a text node.
+const O_TEXT: u32 = 3
+/// Set an attribute of the parent; the word after it is the text's length.
+const O_ATTR: u32 = 4
+/// Take an attribute away from the parent.
+const O_UNATTR: u32 = 5
+/// Set a property of the parent; the word after it is the text's length.
+const O_PROP: u32 = 6
+/// Make an element and go into it.
+const O_NEW: u32 = 7
+/// Go out of an element that was made, and put it before the next child.
+const O_CLOSE: u32 = 8
+/// Put a new text node before the next child.
+const O_NEWTEXT: u32 = 9
+/// Take `n` children away, starting with the next.
+const O_DELETE: u32 = 10
+/// Take all the parent's children away.
+const O_CLEAR: u32 = 11
+/// Copy the element that was closed last and go into the copy.
+const O_COPY: u32 = 12
+/// Take the next child out and keep it, under a number that counts up from 0.
+const O_KEEP: u32 = 13
+/// Put kept child `n` before the next child, and make it the next.
+const O_PUT: u32 = 14
+/// A new name; the text's length. It gets the next free number.
+const O_NAME: u32 = 15
+/// Remember this place.
+const O_MARK: u32 = 16
+/// Go back to the place remembered. Children after it may have gone.
+const O_BACK: u32 = 17
+/// Empty a property of the parent and leave it to the user from now on.
+const O_UNPROP: u32 = 18
+/// Go to where `n` children are left: from the end, when that is nearer than stepping there.
+const O_LEFT: u32 = 19
+
+pub struct Patch {
+    ops: Vec<u32>
+    text: std.bytes.Bytes
+    /// How many nodes were taken out and kept so far.
+    keeps: u64
+    /// Steps out of elements and then over children that are not written yet. Often they need not
+    /// be, because the cursor goes elsewhere next.
+    leaves: u64
+    skips: u64
+    /// How many children are left where the steps lead, or `NOWHERE` if that is not known.
+    left: u64
+}
+
+@derive(Copy)
+struct Kid { key: u64, at: u64 }
+
+pub fn Patch.new() -> Patch { Patch { ops: [], text: std.bytes.Bytes.new(), keeps: 0, leaves: 0, skips: 0, left: NOWHERE } }
+
+@inline
+fn Patch.op(mut p: Patch, code: u32, n: u64) {
+    if p.leaves | p.skips != 0 {
+        if p.leaves > 0 { p.ops.push(O_LEAVE | p.leaves.to_u32() << 5) }
+        if p.skips > p.left {
+            p.ops.push(O_LEFT | p.left.to_u32() << 5)
+        } else if p.skips > 0 {
+            p.ops.push(O_SKIP | p.skips.to_u32() << 5)
+        }
+        p.leaves = 0
+        p.skips = 0
+    }
+    p.ops.push(code | n.to_u32() << 5)
+}
+
+/// Steps over `n` children.
+@inline
+fn Patch.skip(mut p: Patch, n: u64) {
+    if n == 0 { return }
+    p.skips += n
+    p.left = NOWHERE
+}
+
+/// Leaves the element. Where the cursor was in it no longer matters.
+@inline
+fn Patch.leave(mut p: Patch) {
+    p.skips = 0
+    p.leaves += 1
+}
+
+/// Finishes an element that was made. This goes back to where it was begun, from anywhere in it.
+@inline
+fn Patch.close(mut p: Patch) {
+    p.skips = 0
+    p.leaves = 0
+    p.op(O_CLOSE, 0)
+}
+
+/// Adds text and returns its length in UTF-16 units.
+@inline
+fn Patch.say(mut p: Patch, text: [u8]) -> u64 {
+    p.text.push_bytes(text)
+    utf16_len(text)
+}
+
+fn utf16_len(text: [u8]) -> u64 {
+    let n = text.len
+    if text.is_ascii() { return n }
+    let units: u64 = 0
+    for b in text {
+        // Every byte but a continuation starts a character; one of four bytes takes two units.
+        if b & 0xC0 != 0x80 { units += 1 }
+        if b >= 0xF0 { units += 1 }
+    }
+    units
+}
+
+/// Writes the instructions that bring the page from the frame on screen to the new one, which is
+/// on screen from then on.
+pub fn Patch.draw(mut p: Patch, mut ui: Ui) {
+    p.ops.clear()
+    p.text.clear()
+    p.keeps = 0
+    p.leaves = 0
+    p.skips = 0
+    for name in ui.fresh_names {
+        let units = p.say(name)
+        p.op(O_NAME, units)
+    }
+    ui.fresh_names.clear()
+    p.children(ui.rows, ui.was, 0, ui.was.len(), ui.out, 0, ui.out.len())
+    ui.sweep_rows()
+    std.mem.swap(mut ui.out, mut ui.was)
+    std.mem.swap(mut ui.runs, mut ui.old_runs)
+}
+
+/// Two records for the same kind of thing: the page's node can be changed from one to the other.
+@inline
+fn same_node(old: [u8], o: u64, new: [u8], n: u64) -> bool {
+    // Kind, flags for a key and for being opaque, and tag.
+    let mask: u32 = 0xFFFF_00FF | (F_KEYED | F_OPAQUE).to_u32() << 8
+    if (std.bytes.load_u32_le(old, o) ^ std.bytes.load_u32_le(new, n)) & mask != 0 { return false }
+    if rec_kind(new, n) == K_ROW { return row_key(old, o) == row_key(new, n) }
+    rec_flags(new, n) & F_KEYED == 0 || rec_key(old, o) == rec_key(new, n)
+}
+
+/// Compares the children in `old[o..oe]` with those in `new[n..ne]`. The cursor starts at the
+/// first and ends after the last.
+fn Patch.children(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], move o: u64, oe: u64, new: [u8], move n: u64, ne: u64) {
+    let first = o
+    let same: u64 = 0
+    // Walk both sides for as long as they pair up.
+    while o < oe && n < ne {
+        let os = rec_size(old, o)
+        let ns = rec_size(new, n)
+        if os == ns && old[o..o + os].eq(new[n..n + ns]) {
+            same += 1
+        } else if same_node(old, o, new, n) {
+            p.skip(same)
+            same = 0
+            p.change(rows, old, o, new, n)
+        } else {
+            break
+        }
+        o += os
+        n += ns
+    }
+    p.skip(same)
+    if o == oe && n == ne { return }
+    if n == ne {
+        p.op(O_DELETE, count(old, o, oe))
+    } else if o == oe {
+        p.add(rows, new, n, ne)
+    } else {
+        p.reorder(rows, old, o, oe, new, n, ne, o == first)
+    }
+}
+
+/// The number of records in `b[at..end]`.
+fn count(b: [u8], move at: u64, end: u64) -> u64 {
+    let n: u64 = 0
+    while at < end {
+        n += 1
+        at += rec_size(b, at)
+    }
+    n
+}
+
+/// Changes the next child, from the record at `o` to the one at `n`, and steps over it.
+fn Patch.change(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], o: u64, new: [u8], n: u64) {
+    if rec_kind(new, n) == K_TEXT {
+        let units = p.say(new[n + 8..n + rec_size(new, n)])
+        p.op(O_TEXT, units)
+        return
+    }
+    p.op(O_ENTER, 0)
+    if rec_kind(new, n) == K_ROW {
+        p.fill(rows, rec_whole(rows, old, o), 0, rec_whole(rows, new, n), 0)
+    } else {
+        p.fill(rows, old, o, new, n)
+    }
+    p.leave()
+}
+
+/// Changes the parent, an element, from the record at `o` to the one at `n`.
+fn Patch.fill(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], o: u64, new: [u8], n: u64) {
+    let oe = o + rec_size(old, o)
+    let ne = n + rec_size(new, n)
+    let ok = rec_kids(old, o)
+    let nk = rec_kids(new, n)
+    let oa = rec_attrs(old, o)
+    let na = rec_attrs(new, n)
+    let head = nk - na == ok - oa && old[oa..ok].eq(new[na..nk])
+    if !head { p.attrs(old, oa, ok, new, na, nk) }
+    if rec_flags(new, n) & F_OPAQUE == 0 && !(ne - nk == oe - ok && old[ok..oe].eq(new[nk..ne])) {
+        if nk == ne { p.op(O_CLEAR, 0) } else { p.children(rows, old, ok, oe, new, nk, ne) }
+    }
+    // After the children: a `select` can only take a value that one of its options has.
+    if !head { p.props(old, oa, ok, new, na, nk) }
+}
+
+/// Finds an attribute or property in `b[at..end]`.
+fn find_attr(b: [u8], move at: u64, end: u64, kind: u8, name: u64) -> u64 {
+    while at < end {
+        if rec_kind(b, at) == kind && rec_name(b, at) == name { return at }
+        at += rec_size(b, at)
+    }
+    NOWHERE
+}
+
+fn Patch.attrs(mut p: Patch, old: [u8], oa: u64, oe: u64, new: [u8], na: u64, ne: u64) {
+    p.named(K_ATTR, O_ATTR, O_UNATTR, old, oa, oe, new, na, ne)
+}
+
+fn Patch.props(mut p: Patch, old: [u8], oa: u64, oe: u64, new: [u8], na: u64, ne: u64) {
+    p.named(K_PROP, O_PROP, O_UNPROP, old, oa, oe, new, na, ne)
+}
+
+/// Sets what is new or different among the attributes (or properties) in `new[na..ne]`, and takes
+/// away those that only `old[oa..oe]` has.
+@inline
+fn Patch.named(mut p: Patch, kind: u8, set: u32, unset: u32, old: [u8], oa: u64, oe: u64, new: [u8], na: u64, ne: u64) {
+    let at = na
+    while at < ne {
+        let size = rec_size(new, at)
+        if rec_kind(new, at) == kind { p.set(set, kind, old, oa, oe, new, at, size) }
+        at += size
+    }
+    at = oa
+    while at < oe {
+        if rec_kind(old, at) == kind && find_attr(new, na, ne, kind, rec_name(old, at)) == NOWHERE {
+            p.op(unset, rec_name(old, at))
+        }
+        at += rec_size(old, at)
+    }
+}
+
+/// Sets the attribute or property at `new[at]`, unless `old[oa..oe]` has it with the same value.
+@inline
+fn Patch.set(mut p: Patch, code: u32, kind: u8, old: [u8], oa: u64, oe: u64, new: [u8], at: u64, size: u64) {
+    let had = find_attr(old, oa, oe, kind, rec_name(new, at))
+    if had != NOWHERE && rec_size(old, had) == size && old[had + 8..had + size].eq(new[at + 8..at + size]) { return }
+    p.op(code, rec_name(new, at))
+    let units = p.say(new[at + 8..at + size])
+    p.ops.push(units.to_u32())
+}
+
+/// Puts the children in `new[n..ne]` before the next child.
+fn Patch.add(mut p: Patch, rows: [std.bytes.Bytes], new: [u8], move n: u64, ne: u64) {
+    let last = NOWHERE
+    while n < ne {
+        p.make(rows, new, n, last)
+        last = n
+        n += rec_size(new, n)
+    }
+}
+
+/// Makes the node at `new[n]` and puts it before the next child. `last` is the sibling that was
+/// just made in front of it: when the two are alike, copying it is quicker.
+fn Patch.make(mut p: Patch, rows: [std.bytes.Bytes], new: [u8], n: u64, last: u64) {
+    let it = rec_whole(rows, new, n)
+    if rec_kind(it, 0) == K_TEXT {
+        let units = p.say(it[8..])
+        p.op(O_NEWTEXT, units)
+        return
+    }
+    if last != NOWHERE && alike(rec_whole(rows, new, last), it) {
+        p.op(O_COPY, 0)
+        p.fill(rows, rec_whole(rows, new, last), 0, it, 0)
+    } else {
+        p.op(O_NEW, rec_name(it, 0))
+        let kids = rec_kids(it, 0)
+        let attrs = rec_attrs(it, 0)
+        p.attrs(it, attrs, attrs, it, attrs, kids)
+        p.add(rows, it, kids, it.len)
+        p.props(it, attrs, attrs, it, attrs, kids)
+    }
+    p.close()
+}
+
+/// Whether a copy of the element `a` is a good start for `b`.
+@inline
+fn alike(a: [u8], b: [u8]) -> bool {
+    rec_kind(a, 0) == K_ELEMENT
+        && rec_name(a, 0) == rec_name(b, 0)
+        && (rec_flags(a, 0) | rec_flags(b, 0)) & (F_LIVE | F_OPAQUE) == 0
+        && rec_kids(a, 0) != a.len
+}
+
+/// Handles children where the two sides stopped pairing up. Whatever pairs up again at the end is
+/// left for last; the middle is matched by key, or by place when nothing has one. `all` says that
+/// these are all the children there are.
+fn Patch.reorder(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], o: u64, oe: u64, new: [u8], n: u64, ne: u64, all: bool) {
+    let olds: Vec<Kid> = []
+    let news: Vec<Kid> = []
+    let keyed = collect(old, o, oe, mut olds)
+    keyed = collect(new, n, ne, mut news) && keyed
+    let ol = olds.len()
+    let nl = news.len()
+    let tail: u64 = 0
+    while tail < ol && tail < nl && same_node(old, olds[ol - tail - 1].at, new, news[nl - tail - 1].at) { tail += 1 }
+    ol -= tail
+    nl -= tail
+    if ol == 0 {
+        p.add(rows, new, n, end_of(news, nl, ne))
+    } else if nl == 0 {
+        p.op(O_DELETE, ol)
+    } else if keyed {
+        p.by_key(rows, old, olds, ol, new, news, nl, all && tail == 0)
+    } else {
+        p.by_place(rows, old, olds, ol, new, news, nl)
+    }
+    p.children(rows, old, end_of(olds, ol, oe), oe, new, end_of(news, nl, ne), ne)
+}
+
+/// Where the first of `kids` is, `at` of them being gone; `end` when none is left.
+fn end_of(kids: Vec<Kid>, at: u64, end: u64) -> u64 { if at < kids.len() { kids[at].at } else { end } }
+
+/// Lists the records in `b[at..end]`, and says whether any of them has a key.
+fn collect(b: [u8], move at: u64, end: u64, mut kids: Vec<Kid>) -> bool {
+    let keyed = false
+    while at < end {
+        let key = if rec_kind(b, at) == K_ROW {
+            keyed = true
+            row_key(b, at)
+        } else if rec_kind(b, at) == K_ELEMENT && rec_flags(b, at) & F_KEYED != 0 {
+            keyed = true
+            rec_key(b, at)
+        } else {
+            // Its place among its siblings has to do. `same_node` settles any clash with a key.
+            ~kids.len()
+        }
+        kids.push(Kid { key, at })
+        at += rec_size(b, at)
+    }
+    keyed
+}
+
+fn Patch.by_place(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, ol: u64, new: [u8], news: Vec<Kid>, nl: u64) {
+    let last = NOWHERE
+    for i in 0..nl {
+        let b = news[i].at
+        if i < ol && same_node(old, olds[i].at, new, b) {
+            p.step_to(rows, old, olds[i].at, new, b)
+            last = NOWHERE
+        } else {
+            if i < ol { p.op(O_DELETE, 1) }
+            p.make(rows, new, b, last)
+            last = b
+        }
+    }
+    if ol > nl { p.op(O_DELETE, ol - nl) }
+}
+
+/// Steps over the next child, changing it if it has to be.
+fn Patch.step_to(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], a: u64, new: [u8], b: u64) {
+    let size = rec_size(new, b)
+    if rec_size(old, a) == size && old[a..a + size].eq(new[b..b + size]) { p.skip(1) } else { p.change(rows, old, a, new, b) }
+}
+
+fn Patch.by_key(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, ol: u64, new: [u8], news: Vec<Kid>, nl: u64, all: bool) {
+    // For each new child, which old one it was.
+    let from: Vec<u64> = Vec.with_capacity(nl)
+    let used: Vec<bool> = Vec.filled(ol, false)
+    let places: Map<u64, u64> = Map.new()
+    let next: u64 = 0
+    let found: u64 = 0
+    for i in 0..nl {
+        let key = news[i].key
+        let was = NOWHERE
+        // Most lists change little, so try the likely places before looking the key up.
+        for guess in [next, i, ol - 1, 0] {
+            if guess < ol && olds[guess].key == key {
+                was = guess
+                break
+            }
+        }
+        if was == NOWHERE {
+            if places.is_empty() { for j in 0..ol { places.insert(olds[j].key, j) } }
+            was = places.lookup(key) ?? NOWHERE
+        }
+        if was != NOWHERE && (used[was] || !same_node(old, olds[was].at, new, news[i].at)) { was = NOWHERE }
+        if was != NOWHERE {
+            used[was] = true
+            next = was + 1
+            found += 1
+        }
+        from.push(was)
+    }
+    if found == 0 {
+        if all { p.op(O_CLEAR, 0) } else { p.op(O_DELETE, ol) }
+        p.add(rows, new, news[0].at, news[nl - 1].at + rec_size(new, news[nl - 1].at))
+        return
+    }
+    let stays = longest_run(from, ol)
+    // First over the old children, taking out what goes and what moves.
+    let kept: Vec<u64> = Vec.filled(ol, NOWHERE)
+    let skip: u64 = 0
+    let gone: u64 = 0
+    let marked = false
+    let staying: u64 = 0
+    for i in 0..ol {
+        if stays[i] {
+            staying += 1
+            if gone > 0 { p.op(O_DELETE, gone) }
+            gone = 0
+            skip += 1
+            continue
+        }
+        if !marked { p.op(O_MARK, 0) }
+        marked = true
+        if skip > 0 {
+            p.skip(skip)
+            p.left = olds.len() - i
+        }
+        skip = 0
+        if used[i] {
+            if gone > 0 { p.op(O_DELETE, gone) }
+            gone = 0
+            p.op(O_KEEP, 0)
+            kept[i] = p.keeps
+            p.keeps += 1
+        } else {
+            gone += 1
+        }
+    }
+    if gone > 0 { p.op(O_DELETE, gone) }
+    if marked { p.op(O_BACK, 0) }
+    // Then over the new ones, putting back what moved and making what is new.
+    let tail = olds.len() - ol
+    let last = NOWHERE
+    for i in 0..nl {
+        let was = from[i]
+        let b = news[i].at
+        // What is still to be passed: the ones that stay, and those after the middle.
+        p.left = staying + tail
+        if was != NOWHERE && stays[was] { staying -= 1 }
+        if was == NOWHERE {
+            p.make(rows, new, b, last)
+            last = b
+            continue
+        }
+        last = NOWHERE
+        if !stays[was] { p.op(O_PUT, kept[was]) }
+        p.step_to(rows, old, olds[was].at, new, b)
+    }
+}
+
+/// Picks the largest set of old children that are still in the same order; the others move.
+fn longest_run(from: Vec<u64>, count: u64) -> Vec<bool> {
+    let stays: Vec<bool> = Vec.filled(count, false)
+    // `ends[k]` is the place in `from` where the best run of k + 1 children ends.
+    let ends: Vec<u64> = []
+    let before: Vec<u64> = Vec.filled(from.len(), NOWHERE)
+    for i in 0..from.len() {
+        let was = from[i]
+        if was == NOWHERE { continue }
+        let lo: u64 = 0
+        let hi = ends.len()
+        if hi > 0 && from[ends[hi - 1]] < was { lo = hi }
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if from[ends[mid]] < was { lo = mid + 1 } else { hi = mid }
+        }
+        if lo > 0 { before[i] = ends[lo - 1] }
+        if lo == ends.len() { ends.push(i) } else { ends[lo] = i }
+    }
+    if ends.is_empty() { return stays }
+    let i = ends[ends.len() - 1]
+    while i != NOWHERE {
+        stays[from[i]] = true
+        i = before[i]
+    }
+    stays
+}

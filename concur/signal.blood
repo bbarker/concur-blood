@@ -1,0 +1,148 @@
+namespace concur
+
+/// The inside of a run of signals. A signal is a function that takes a `Sig` and returns a plain
+/// value: it is on the page all the time and always has a current value.
+///
+/// Signals compose by calling one after another. They are all shown, and each can use the values
+/// of those before it. When one of them changes, those after it start afresh with the new value.
+///
+/// ```blood
+/// fn counter(mut s: Sig, from: i64) -> i64 {
+///     s.step(from) { ui, n => ui.orr { d => d.button("Clicked $n times") { n + 1 } } }
+/// }
+/// ```
+pub struct Sig { priv ui: Ui }
+
+/// Lends the `Ui` to a `Sig` for as long as `body` runs.
+fn Ui.signals<A>(mut ui: Ui, body: (mut Sig) -> A) -> A {
+    let s = Sig { ui: std.mem.replace(mut ui, Ui.hollow()) }
+    let a = body(mut s)
+    let Sig { ui: back } = move s
+    ui = move back
+    a
+}
+
+/// Shows signals as a step that never finishes. Concur's `dyn`.
+pub fn Ui.dyn_signal<A, B: std.Clone + std.Storable>(mut ui: Ui, body: (mut Sig) -> A) -> Option<B> {
+    ui.step { u =>
+        let _ = u.signals(body)
+        .None
+    }
+}
+
+/// Shows signals until their value is `.Some`, and finishes with it. Concur's `oneShot`, or
+/// `demand`.
+pub fn Ui.one_shot<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Sig) -> Option<A>) -> Option<A> {
+    ui.step { u => u.signals(body) }
+}
+
+/// A signal that starts as `init`. `widget` is shown with the current value; when it finishes, its
+/// result is the new value and it starts over.
+pub fn Sig.step<A: std.Clone + std.Storable>(mut s: Sig, move init: A, widget: (mut Ui, A) -> Option<A>) -> A {
+    let up = s.ui.enter(s.ui.scopes[s.ui.scope].seen)
+    let scope = s.ui.scope
+    if s.ui.scopes[scope].cell == EMPTY { s.ui.scopes[scope].cell = s.ui.put(move init) }
+    let cell = s.ui.scopes[scope].cell
+    let value: A = s.ui.borrow(cell)
+    loop {
+        let from = s.ui.out.len()
+        let .Some(next) = widget(mut s.ui, value) else { break }
+        value = move next
+        s.ui.rewind(from)
+        s.ui.wipe(scope)
+        s.ui.fired += 1
+        // Whatever comes later was made from the old value.
+        s.ui.trim(up, s.ui.scopes[up].seen)
+    }
+    let now = value.clone()
+    s.ui.give_back(cell, move value)
+    s.ui.leave(up)
+    now
+}
+
+/// Shows a widget that never finishes, among signals.
+pub fn Sig.display(mut s: Sig, widget: (mut Ui) -> Option<()>) {
+    s.step(()) { ui, _ => widget(mut ui) }
+}
+
+/// A signal with one value for good.
+pub fn Sig.always<A>(mut s: Sig, move value: A) -> A { value }
+
+/// `init` until the widget finishes, then each of its results in turn. The widget is not told the
+/// current value.
+pub fn Sig.hold<A: std.Clone + std.Storable>(mut s: Sig, move init: A, widget: (mut Ui) -> Option<A>) -> A {
+    s.step(move init) { ui, _ => widget(mut ui) }
+}
+
+/// `.None` until the widget finishes, and its result from then on. The widget runs once.
+pub fn Sig.fire_once<A: std.Clone + std.Storable>(mut s: Sig, widget: (mut Ui) -> Option<A>) -> Option<A> {
+    let none: Option<A> = .None
+    s.step(move none) { ui, got =>
+        if got.is_some() { return .None }
+        .Some(.Some(widget(mut ui)?))
+    }
+}
+
+/// `before` until `wait` has a value, and `then` made from that value afterwards.
+pub fn Sig.just_wait<A, B>(mut s: Sig, move before: B, wait: (mut Sig) -> Option<A>, then: (mut Sig, A) -> B) -> B {
+    match wait(mut s) { .Some(a) => then(mut s, a), .None => move before }
+}
+
+/// A signal fed back into itself: `body` is given the value it returned last time something in it
+/// changed. Concur's `loopS`.
+pub fn Sig.loop_s<A: std.Clone + std.Storable>(mut s: Sig, move init: A, body: (mut Sig, A) -> A) -> A {
+    let up = s.ui.enter(s.ui.scopes[s.ui.scope].seen)
+    let scope = s.ui.scope
+    if s.ui.scopes[scope].cell == EMPTY { s.ui.scopes[scope].cell = s.ui.put(move init) }
+    let cell = s.ui.scopes[scope].cell
+    let value: A = s.ui.borrow(cell)
+    let now = loop {
+        let from = s.ui.out.len()
+        let fired = s.ui.fired
+        let next = body(mut s, value)
+        if s.ui.fired == fired { break next }
+        value = move next
+        s.ui.rewind(from)
+        s.ui.wipe(scope)
+        s.ui.trim(up, s.ui.scopes[up].seen)
+    }
+    s.ui.give_back(cell, move value)
+    s.ui.leave(up)
+    now
+}
+
+/// Folds each value of a signal, the first one included, into a running result.
+pub fn Sig.foldp<A, B: std.Clone + std.Storable>(
+    mut s: Sig, move init: B, signal: (mut Sig) -> A, fold: (B, A) -> B,
+) -> B {
+    let up = s.ui.enter(s.ui.scopes[s.ui.scope].seen)
+    let scope = s.ui.scope
+    let fired = s.ui.fired
+    let a = signal(mut s)
+    if s.ui.scopes[scope].cell == EMPTY {
+        s.ui.scopes[scope].cell = s.ui.put(fold(init, a))
+    } else if s.ui.fired != fired {
+        let old: B = s.ui.borrow(s.ui.scopes[scope].cell)
+        s.ui.give_back(s.ui.scopes[scope].cell, fold(old, a))
+    }
+    let now: B = s.ui.read(s.ui.scopes[scope].cell)
+    s.ui.leave(up)
+    if s.ui.fired != fired { s.ui.trim(up, s.ui.scopes[up].seen) }
+    now
+}
+
+fn Sig.element<A>(mut s: Sig, tag: u64, body: (mut Sig) -> A) -> A {
+    let up = s.ui.begin(tag, 0)
+    let a = body(mut s)
+    s.ui.end(up)
+    a
+}
+
+/// Text among signals.
+pub fn Sig.text(mut s: Sig, text: str) { s.ui.put_text(text) }
+
+/// Any attribute, by name.
+pub fn Sig.attr(mut s: Sig, name: str, value: str) {
+    let id = s.ui.name(name)
+    s.ui.put_attr(id, value)
+}

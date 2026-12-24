@@ -1,0 +1,490 @@
+namespace concur
+
+/// A widget is an ordinary function that takes a `Ui` and returns `Option<A>`:
+///
+/// - `.None` means "still showing": the widget has drawn itself and is waiting;
+/// - `.Some(a)` means it finished with `a`. Its part of the page is gone.
+///
+/// `Ui` composes widgets **in time**. Write one step after another and put `?` after each: the
+/// second step starts when the first one finishes.
+///
+/// ```blood
+/// fn hello<A>(mut ui: Ui) -> Option<A> {
+///     let greeting = ui.orr { d =>
+///         d.button("Say hello") { "Hello" }
+///         d.button("Say namaste") { "Namaste" }
+///     }?
+///     ui.text("$greeting, sailor!")
+/// }
+/// ```
+///
+/// The function runs again from the top for every event. Finished steps are remembered, so each
+/// returns its result at once and the code after it carries on where it was. A widget must
+/// therefore be a pure function of its arguments and of what its steps return; Blood's effect
+/// system checks that for you, because a widget has no `needs`. Reach the outside world through
+/// steps such as [[concur.Ui.delay]] or [[concur.Ui.call]].
+pub struct Ui {
+    /// The frame being written.
+    priv out: std.bytes.Bytes
+    /// The frame on screen.
+    priv was: std.bytes.Bytes
+    /// The open element's offset in `out`, or `NOWHERE` at the top level.
+    priv open: u64
+    /// The offset of the handler that the current event is for, or `NOWHERE`. When the handler is
+    /// in a row, `hit_row` is the offset of that row until the row is reached.
+    priv hit: u64
+    priv hit_row: u64
+    /// The handler was found but turned the event down.
+    priv declined: bool
+    /// Key for the next element, if `keyed`.
+    priv key: u64
+    priv keyed: bool
+    /// The bytes of the elements that rows stand for, and the pass each was last used in. Slots
+    /// that are free have 0 there and are listed in `free_rows`.
+    priv rows: Vec<std.bytes.Bytes>
+    priv used: Vec<u64>
+    priv free_rows: Vec<u64>
+    priv pass: u64
+    /// The inside of a row is being written.
+    priv in_row: bool
+    /// Where the runs of rows start: in the frame on screen, and in the new one.
+    priv old_runs: Vec<Run>
+    priv runs: Vec<Run>
+    /// The name of the view that was shown last by a memo, and its hash.
+    priv view_name: str
+    priv view_hash: u64
+    /// The element that the current run is in, and where its next one was on screen.
+    priv run_in: u64
+    priv run_at: u64
+    /// The scope whose steps are running.
+    priv scope: u64
+    priv scopes: Vec<Scope>
+    priv spare: Vec<u64>
+    /// Every value that outlives a pass, one slab per type.
+    priv boxes: Vec<u64>
+    priv sizes: Vec<u64>
+    priv holes: Vec<Vec<u64>>
+    /// The event being delivered.
+    priv event: Event
+    /// The effect that was answered, and its answer.
+    priv answered: u64
+    priv answer: Result<str, str>
+    priv next_effect: u64
+    /// Messages for the page: effects to start and to cancel.
+    priv calls: Vec<Call>
+    /// Something that was already drawn in this pass has changed: draw it again.
+    priv dirty: bool
+    /// How many signals fired so far.
+    priv fired: u64
+    priv names: Map<str, u64>
+    priv fresh_names: Vec<str>
+    /// Which events, by name, the page has been asked to listen for.
+    priv heard: Vec<bool>
+    /// Finds a reordered child scope: positions by key in the children of `index_of`.
+    priv index: Map<u64, u64>
+    priv index_of: u64
+}
+
+/// What the page is asked to do besides drawing.
+@derive(Eq)
+pub enum Call {
+    /// Start `name` with `arg` and answer with `id` when it is done.
+    Start { id: u64, name: str, arg: str }
+    /// Nobody is waiting for `id` any more.
+    Cancel { id: u64 }
+    /// Do `name` with `arg`; nobody waits for it.
+    Tell { name: str, arg: str }
+    /// The event `name`, known as `id`, has a handler for the first time.
+    Listen { id: u64, name: str }
+}
+
+/// Rows side by side in a frame: which view they show, and where the first one is.
+@derive(Copy)
+struct Run { view_of: u64, at: u64 }
+
+/// A place in the store: which slab, and where in it.
+@derive(Copy, Eq)
+struct Slot { slab: u64, at: u64 }
+
+const EMPTY: Slot = Slot { slab: NOWHERE, at: 0 }
+
+/// One line of steps. A widget inside an element, a loop and a signal each get their own.
+struct Scope {
+    key: u64 = 0
+    /// Goes up when the scope is reused, so a [[Wire]] to the old one is told apart.
+    life: u64 = 0
+    kids: Vec<u64> = []
+    /// How many children this pass has come across.
+    seen: u64 = 0
+    /// Results of the finished steps.
+    done: Vec<Slot> = []
+    /// How many steps this pass has gone through.
+    at: u64 = 0
+    /// A step of this pass is still showing; nothing after it may start.
+    blocked: bool = false
+    /// A loop's state, a signal's value or a wire's contents.
+    cell: Slot = EMPTY
+    /// Goes up when `cell` changes.
+    version: u64 = 0
+    /// The version of the wire this scope shows, counted from 1; 0 before it shows one.
+    follows: u64 = 0
+    /// The effect this scope waits for, or 0.
+    effect: u64 = 0
+}
+
+struct Slab<T> { items: Vec<Option<T>> }
+
+enum Step<A> {
+    Finished(A)
+    Blocked
+    Live
+}
+
+/// A fresh `Ui` with nothing drawn.
+pub fn Ui.new() -> Ui {
+    let ui = Ui.hollow()
+    ui.scopes.push(Scope {})
+    ui.next_effect = 1
+    let id: u64 = 0
+    for name in NAMES.split(" ") {
+        ui.names.insert(name.clone(), id)
+        id += 1
+    }
+    ui
+}
+
+/// The placeholder left behind while a [[Node]] holds the real one. Allocates nothing.
+@inline
+fn Ui.hollow() -> Ui {
+    Ui {
+        out: std.bytes.Bytes.new(), was: std.bytes.Bytes.new(), open: NOWHERE, hit: NOWHERE, hit_row: NOWHERE,
+        declined: false, key: 0, keyed: false, rows: [], used: [], free_rows: [],
+        pass: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
+        run_in: NOWHERE, run_at: 0, scope: 0, scopes: [], spare: [], boxes: [],
+        sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
+        calls: [], dirty: false, fired: 0, names: Map.new(), fresh_names: [], heard: [], index: Map.new(),
+        index_of: NOWHERE,
+    }
+}
+
+// ---- The store -------------------------------------------------------------------------------
+
+fn Ui.put<T: std.Clone + std.Storable>(mut ui: Ui, move value: T) -> Slot {
+    let size = std.mem.size_of<T>()
+    for i in 0..ui.boxes.len() {
+        if ui.sizes[i] != size { continue }
+        let .Some(slab) = std.hot.try_box_take<Slab<T>>(ui.boxes[i]) else { continue }
+        let at = ui.holes[i].pop() ?? slab.items.len()
+        if at == slab.items.len() {
+            slab.items.push(.Some(move value))
+        } else {
+            slab.items[at] = .Some(move value)
+        }
+        std.hot.box_put<Slab<T>>(ui.boxes[i], move slab)
+        return Slot { slab: i, at }
+    }
+    ui.boxes.push(std.hot.box_new<Slab<T>>(Slab { items: [.Some(move value)] }))
+    ui.sizes.push(size)
+    ui.holes.push([])
+    Slot { slab: ui.boxes.len() - 1, at: 0 }
+}
+
+/// Moves the value out of its slot; [[Ui.give_back]] must follow.
+fn Ui.borrow<T: std.Clone + std.Storable>(ui: Ui, slot: Slot) -> T {
+    let .Some(slab) = std.hot.try_box_take<Slab<T>>(ui.boxes[slot.slab]) else { return steps_changed<T>() }
+    let value = std.mem.replace(mut slab.items[slot.at], .None)
+    std.hot.box_put<Slab<T>>(ui.boxes[slot.slab], move slab)
+    match move value { .Some(v) => move v, .None => steps_changed<T>() }
+}
+
+/// Stops the app: a step returned another type than it did last time. A widget must take the same
+/// steps for as long as those steps return the same things.
+@cold
+fn steps_changed<T>() -> T {
+    a_widget_must_take_the_same_steps_every_time(false)
+    steps_changed<T>()
+}
+
+fn a_widget_must_take_the_same_steps_every_time(same: bool) requires same {}
+
+fn a_wire_must_settle(settled: bool) requires settled {}
+
+fn attributes_and_handlers_go_before_children(first: bool) requires first {}
+
+fn Ui.give_back<T: std.Clone + std.Storable>(ui: Ui, slot: Slot, move value: T) {
+    let slab = std.hot.box_take<Slab<T>>(ui.boxes[slot.slab])
+    slab.items[slot.at] = .Some(move value)
+    std.hot.box_put<Slab<T>>(ui.boxes[slot.slab], move slab)
+}
+
+fn Ui.read<T: std.Clone + std.Storable>(ui: Ui, slot: Slot) -> T {
+    let value = ui.borrow<T>(slot)
+    let copy = value.clone()
+    ui.give_back(slot, move value)
+    copy
+}
+
+fn Ui.release(mut ui: Ui, slot: Slot) { if slot.slab != NOWHERE { ui.holes[slot.slab].push(slot.at) } }
+
+// ---- Scopes ----------------------------------------------------------------------------------
+
+/// Goes back to the first step, for a new pass.
+@inline
+fn Scope.restart(mut s: Scope) {
+    s.at = 0
+    s.seen = 0
+    s.blocked = false
+}
+
+/// Goes into the child scope `key` of the current one, making it if it is new. Returns the scope
+/// to go back to.
+fn Ui.enter(mut ui: Ui, key: u64) -> u64 {
+    let up = ui.scope
+    let at = ui.scopes[up].seen
+    let count = ui.scopes[up].kids.len()
+    let kid = NOWHERE
+    if at < count {
+        let there = ui.scopes[up].kids[at]
+        kid = if ui.scopes[there].key == key { there } else { ui.find_child(up, at, key) }
+    }
+    if kid == NOWHERE {
+        kid = ui.fresh_scope(key)
+        ui.scopes[up].kids.push(kid)
+        ui.scopes[up].kids.swap(at, count)
+        if ui.index_of == up { ui.index_of = NOWHERE }
+    }
+    ui.scopes[up].seen = at + 1
+    ui.scopes[kid].restart()
+    ui.scope = kid
+    // The elements around a scope have to be walked through to find it again.
+    if ui.open != NOWHERE { ui.out.set(ui.open + 1, ui.out.byte(ui.open + 1) | F_SCOPED) }
+    up
+}
+
+/// Brings the child with `key` to position `at`, or returns `NOWHERE` if there is none.
+@cold
+fn Ui.find_child(mut ui: Ui, up: u64, at: u64, key: u64) -> u64 {
+    if ui.index_of != up {
+        ui.index.clear()
+        for i in at..ui.scopes[up].kids.len() { ui.index.insert(ui.scopes[ui.scopes[up].kids[i]].key, i) }
+        ui.index_of = up
+    }
+    let .Some(from) = ui.index.lookup(key) else { return NOWHERE }
+    if from < at { return NOWHERE }
+    let moved = ui.scopes[up].kids[at]
+    let kid = ui.scopes[up].kids[from]
+    ui.scopes[up].kids.swap(at, from)
+    ui.index.insert(ui.scopes[moved].key, from)
+    ui.index.insert(key, at)
+    kid
+}
+
+fn Ui.fresh_scope(mut ui: Ui, key: u64) -> u64 {
+    if (try ui.spare.pop()).ok() is .Some(id) {
+        ui.scopes[id].key = key
+        return id
+    }
+    ui.scopes.push(Scope { key })
+    ui.scopes.len() - 1
+}
+
+/// Leaves the scope for `up`, dropping children that this pass did not come across.
+fn Ui.leave(mut ui: Ui, up: u64) {
+    ui.trim(ui.scope, ui.scopes[ui.scope].seen)
+    ui.scope = up
+}
+
+/// Drops the scope's children from the `keep`th on.
+fn Ui.trim(mut ui: Ui, scope: u64, keep: u64) {
+    if ui.scopes[scope].kids.len() <= keep { return }
+    if ui.index_of == scope { ui.index_of = NOWHERE }
+    while ui.scopes[scope].kids.len() > keep {
+        let .Ok(kid) = try ui.scopes[scope].kids.pop() else { return }
+        ui.wipe(kid)
+        ui.release(ui.scopes[kid].cell)
+        ui.scopes[kid].cell = EMPTY
+        ui.scopes[kid].life += 1
+        ui.scopes[kid].version = 0
+        ui.scopes[kid].follows = 0
+        ui.spare.push(kid)
+    }
+}
+
+/// Forgets the scope's steps, children and effect, but keeps its cell.
+fn Ui.wipe(mut ui: Ui, scope: u64) {
+    ui.trim(scope, 0)
+    while (try ui.scopes[scope].done.pop()).ok() is .Some(slot) { ui.release(slot) }
+    ui.scopes[scope].restart()
+    if ui.scopes[scope].effect != 0 {
+        ui.calls.push(.Cancel { id: ui.scopes[scope].effect })
+        ui.scopes[scope].effect = 0
+    }
+}
+
+// ---- Steps -----------------------------------------------------------------------------------
+
+/// Starts a step: hands back its result if it already finished.
+fn Ui.before<A: std.Clone + std.Storable>(mut ui: Ui) -> Step<A> {
+    let scope = ui.scope
+    if ui.scopes[scope].blocked { return .Blocked }
+    let at = ui.scopes[scope].at
+    if at < ui.scopes[scope].done.len() {
+        let slot = ui.scopes[scope].done[at]
+        ui.scopes[scope].at = at + 1
+        return .Finished(ui.read<A>(slot))
+    }
+    ui.scopes[scope].seen = 0
+    .Live
+}
+
+/// Ends a step that was live: takes its view away and remembers the result if it finished.
+fn Ui.after<A: std.Clone + std.Storable>(mut ui: Ui, from: u64, move result: Option<A>) -> Option<A> {
+    let scope = ui.scope
+    match move result {
+        .Some(a) => {
+            ui.rewind(from)
+            ui.keyed = false
+            ui.trim(scope, 0)
+            let slot = ui.put(a.clone())
+            ui.scopes[scope].done.push(slot)
+            ui.scopes[scope].at += 1
+            ui.scopes[scope].seen = 0
+            .Some(move a)
+        }
+        .None => {
+            ui.trim(scope, ui.scopes[scope].seen)
+            ui.scopes[scope].blocked = true
+            .None
+        }
+    }
+}
+
+/// Takes back everything written since the frame was `from` long.
+fn Ui.rewind(mut ui: Ui, from: u64) {
+    ui.out.truncate(from)
+    while !ui.runs.is_empty() && ui.runs[ui.runs.len() - 1].at >= from { ui.runs.truncate(ui.runs.len() - 1) }
+    ui.run_in = NOWHERE
+}
+
+/// Runs `body` as one step in a scope of its own.
+fn Ui.step<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Ui) -> Option<A>) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let result = body(mut ui)
+    ui.leave(up)
+    ui.after(from, move result)
+}
+
+/// Runs one pass after another until the page is settled, and leaves the new frame in `out`.
+pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
+    let passes: u64 = 0
+    loop {
+        ui.out.clear()
+        ui.open = NOWHERE
+        ui.dirty = false
+        ui.keyed = false
+        ui.runs.clear()
+        ui.run_in = NOWHERE
+        ui.pass += 1
+        ui.in_row = false
+        ui.scope = 0
+        ui.scopes[0].restart()
+        let _ = app(mut ui)
+        ui.trim(0, ui.scopes[0].seen)
+        ui.hit = NOWHERE
+        ui.hit_row = NOWHERE
+        ui.answered = 0
+        if !ui.dirty { return }
+        passes += 1
+        a_wire_must_settle(passes < 10000)
+    }
+}
+
+/// The frame on screen, in the format of `frame.blood`, with every row written out in full.
+pub fn Ui.screen(ui: Ui) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(ui.was.len())
+    write_flat(ui.rows, ui.was, 0, ui.was.len(), mut out)
+    out
+}
+
+/// Takes the messages for the page.
+pub fn Ui.take_calls(mut ui: Ui) -> Vec<Call> { std.mem.replace(mut ui.calls, []) }
+
+/// A handler on the page.
+@derive(Copy)
+pub struct Handler {
+    /// Its offset in the frame, or in its row.
+    priv at: u64
+    /// The offset of the row it is in, or `NOWHERE`.
+    priv row: u64
+    priv only: bool
+}
+
+/// The handlers for `event` on the way from the top of the page down `path`, which holds the place
+/// of each node among its siblings. The innermost comes first.
+pub fn Ui.handlers(ui: Ui, path: [u32], event: u64) -> Vec<Handler> {
+    let found: Vec<Handler> = []
+    ui.find_handlers(ui.was, 0, ui.was.len(), path, 0, NOWHERE, event, mut found)
+    found.reverse()
+    found
+}
+
+/// Follows `path` from its `step`th part on, among the children in `b[at..end]`.
+fn Ui.find_handlers(ui: Ui, b: [u8], move at: u64, end: u64, path: [u32], step: u64, row: u64, event: u64, mut found: Vec<Handler>) {
+    if step == path.len { return }
+    for _ in 0..path[step] {
+        if at < end { at += rec_size(b, at) }
+    }
+    if at >= end { return }
+    if rec_kind(b, at) == K_ROW {
+        let whole = ui.rows[row_slot(b, at)].view_of()
+        ui.handlers_of(whole, 0, path, step, at, event, mut found)
+    } else if rec_kind(b, at) == K_ELEMENT {
+        ui.handlers_of(b, at, path, step, row, event, mut found)
+    }
+}
+
+fn Ui.handlers_of(ui: Ui, b: [u8], at: u64, path: [u32], step: u64, row: u64, event: u64, mut found: Vec<Handler>) {
+    let kids = rec_kids(b, at)
+    let a = rec_attrs(b, at)
+    while a < kids {
+        if rec_kind(b, a) == K_HANDLER && rec_name(b, a) == event {
+            found.push(Handler { at: a, row, only: rec_flags(b, a) & F_PREVENT.to_u8() != 0 })
+        }
+        a += rec_size(b, a)
+    }
+    ui.find_handlers(b, kids, at + rec_size(b, at), path, step + 1, row, event, mut found)
+}
+
+/// Delivers an event to the innermost of `handlers` that takes it, and says whether the browser
+/// should leave it at that.
+pub fn Ui.deliver(mut ui: Ui, handlers: [Handler], move event: Event, app: (mut Ui) -> Option<()>) -> bool {
+    ui.event = move event
+    for h in handlers {
+        ui.hit = h.at
+        ui.hit_row = h.row
+        ui.declined = false
+        ui.run(app)
+        if !ui.declined { return h.only }
+    }
+    false
+}
+
+/// Frees the rows that the last pass did not use.
+fn Ui.sweep_rows(mut ui: Ui) {
+    for i in 0..ui.used.len() {
+        if ui.used[i] == ui.pass || ui.used[i] == 0 { continue }
+        ui.used[i] = 0
+        // Keep some of the buffers for new rows.
+        if ui.free_rows.len() < 256 { ui.rows[i].clear() } else { ui.rows[i] = std.bytes.Bytes.new() }
+        ui.free_rows.push(i)
+    }
+}
+
+/// Hands the effect `id` its answer.
+pub fn Ui.reply(mut ui: Ui, id: u64, move answer: Result<str, str>, app: (mut Ui) -> Option<()>) {
+    ui.answered = id
+    ui.answer = move answer
+    ui.run(app)
+}
