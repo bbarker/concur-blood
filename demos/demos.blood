@@ -72,6 +72,7 @@ fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
         132 => book.questions.guest_book_demo(mut ui),
         133 => book.questions.folders_demo(mut ui),
         134 => book.questions.order_demo(mut ui),
+        135 => book.terminal.panel_demo(mut ui),
         _ => ui.text("There is no such demo."),
     }
 }

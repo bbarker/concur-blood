@@ -190,6 +190,7 @@ const tests = {
   },
   "questions-folders": async () => { await click("opera"); await shows("Opened: opera"); },
   // Last: it loads the page again.
+  "terminal-panel": async () => { await click("One more"); await shows("Cups today: 4"); await click("Forget it"); await shows("Cups today: 0"); },
   "questions-order": async () => {
     await click("Coffee");
     await shows("How much coffee?");

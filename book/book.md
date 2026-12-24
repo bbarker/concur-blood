@@ -532,7 +532,83 @@ Time doesn't pass in a test, and nothing is fetched. The page writes down what i
 
 ## In the terminal
 
-<!-- tui -->
+The same widgets run in a terminal. The package `concur.terminal` takes the place of the page: it lays the elements out in character cells, and turns keys and mouse clicks into the events you already know. This widget knows nothing about where it is shown:
+
+<!-- code: terminal.panel -->
+
+On this page it looks like this:
+
+<!-- demo: terminal.panel -->
+
+And this test shows how it looks in a terminal. `concur.Screen` is to a terminal what `concur.Page` is to a page:
+
+<!-- code: terminal.panel-test -->
+
+### A program for the terminal
+
+Add the second package to your project:
+
+```sh
+blood pkg add {{REPO_URL}} --path concur --branch main
+blood pkg add {{REPO_URL}} --name concur.terminal --path terminal --branch main \
+  --caps Clock,Env,Fs,Random,Stdio,Tty --allow-ffi
+```
+
+A program that runs on its own must be allowed to use the terminal, the clock and files. Those are the `caps`. `ffi` is needed for the part of Blood's runtime that gives the terminal back in order, even if the program crashes. Your `package.blood` needs these two lines as well:
+
+```blood
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio, .Tty]
+    ffi: Ffi { symbols: [] }
+```
+
+This is a whole program:
+
+<!-- file: starter/terminal/main.blood -->
+
+```sh
+blood build hello.main -o hello
+./hello
+```
+
+`run` ends when the widget finishes, and then returns `true`. If the user leaves with Ctrl+C, it returns `false`. The repository has a program with nineteen of the examples, from the counter to TodoMVC and Snake:
+
+```sh
+blood build terminal_demos.main -o build/demos && build/demos
+```
+
+### Which keys do what
+
+| Key | What it does |
+| --- | --- |
+| Tab, Shift+Tab | go to the next button, link or field, or to the one before |
+| Enter | presses a button, follows a link, submits a form |
+| Space | presses a button, ticks a box |
+| Up, Down | choose an option, move in a text area, or scroll |
+| Page Up, Page Down, Home, End | scroll |
+| Ctrl+A, Ctrl+E, Ctrl+W, Ctrl+U, Ctrl+K | edit a field, as in a shell |
+| Alt+Left | goes back to the last route |
+| Ctrl+C | leaves |
+
+The app comes first. A key that a handler takes with `on_only`, or that is in the list given to `ui.key_press`, does nothing else. One thing is different from a page: when the element with the focus is taken away, the focus goes to what is in its place. Otherwise you would have to press Tab after every step.
+
+### What it looks like
+
+Text flows into lines, blocks go below each other, and lists and tables look like lists and tables. Of CSS, the parts are understood that make sense for characters: colours, bold and the like, `display` with `flex`, `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`. A width in `ch` counts columns. You can put them in `style`, or pass a style sheet:
+
+```blood
+concur.terminal.Options { name: "todos", css: ".done { opacity: 0.5 } .board { white-space: pre }" }
+```
+
+Pictures and SVG cannot be shown. Their `alt` or `aria-label` is shown instead, which is one more reason to write it.
+
+### What is different
+
+- `ui.fetch` is not there. It gives `.Err`, as do effects of your own in JavaScript.
+- `ui.call("arg", "0")` is there in addition. It gives the first argument of the program.
+- `ui.store` writes files, into `~/.local/state` and the `name` from the options.
+- `ui.log` writes to standard error. If that is the same terminal, the lines appear when the program has ended.
+- `ui.keys_held` is exact only in terminals that report when a key is let go, such as kitty, Ghostty and foot. In others, a key counts as let go when it stops repeating.
+- `ui.window_size` counts characters, not pixels.
 
 ## Coming from another Concur {#coming-from-another-concur}
 
@@ -555,7 +631,7 @@ This table is for those who know [Concur for PureScript](https://github.com/pure
 | `x <$ button [onClick] […]` | `d.button("…") { x }`, or `d.button_with { d => … }` with a body |
 | `textInputEnter`, `textInputWithButton` | `ui.text_field`, `ui.text_field_with_button` |
 | `liftEffect`, `liftAff` | `ui.call` and `ui.tell`, with [effects on the page](#effects-of-your-own) |
-| `runWidgetInDom` | `mount(element)` in JavaScript |
+| `runWidgetInDom` | `mount(element)` in JavaScript, or `concur.terminal.run` |
 | `local`, `with`, `send`, `receive` | `ui.local`, `ui.with`, `ui.send`, `ui.receive` |
 | `mapWire` | `ui.focus` |
 | `internalise` | `ui.internalise` |
@@ -571,7 +647,7 @@ This table is for those who know [Concur for PureScript](https://github.com/pure
 | `demandLoop`, `stateLoopS` | `ui.demand_loop`, `s.state_loop` |
 | `poll`, and `update` for signals | not there |
 
-New here are `watch`, `get` and `update` for wires, `add_keyed` and `memo` for lists, and `concur.Page` for tests.
+New here are `watch`, `get` and `update` for wires, `add_keyed` and `memo` for lists, `concur.Page` for tests, and `concur.terminal`.
 
 `poll` and the `update` for signals finish with a signal, which you can put on the page later. That needs signals that are values. Here a signal is a function that runs from the top each time, so there is nothing to hand out. Pass on the *value* of a signal, and start a new one with it.
 

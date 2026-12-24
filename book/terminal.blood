@@ -1,0 +1,37 @@
+/// The code of the chapter “In the terminal”.
+namespace book.terminal
+
+// region: panel
+fn panel(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(3u64) { ui, cups =>
+        ui.div { d =>
+            d.style("border: 1px solid; padding: 0 1ch; width: 30ch")
+            d.h4 { d => d.text("Coffee") }
+            d.p { d =>
+                d.style("color: green")
+                d.text("Cups today: $cups")
+            }
+            d.button("One more") { cups + 1 }
+            d.button("Forget it") { 0 }
+        }
+    }
+}
+// end
+
+pub fn panel_demo(mut ui: concur.Ui) -> Option<()> { panel(mut ui) }
+
+// region: panel-test
+test "the panel works with keys and with the mouse" {
+    let screen = concur.Screen.open(panel, 40, 10)
+    screen.press("Enter")
+    assert screen.text() == "┌────────────────────────────┐
+│ Coffee                     │
+│ Cups today: 4              │
+│ [One more] [Forget it]     │
+└────────────────────────────┘"
+    screen.press("Tab")
+    assert screen.focused() == "Forget it"
+    screen.click("[Forget it]")
+    assert screen.text().contains("Cups today: 0")
+}
+// end
