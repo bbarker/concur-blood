@@ -1,0 +1,42 @@
+/* What the benchmark page adds to style.css and book.css. */
+:root { --one: #a81e2a; --two: #8b857d; --three: #c4beb5; --grid: #e9e5de; }
+@media (prefers-color-scheme: dark) { :root { --one: #f0666d; --two: #9a9288; --three: #5f5952; --grid: #2e2a28; } }
+.benchmark { max-width: 52rem; }
+.chart { --label: 11.5rem; margin: 1.5rem 0 2.5rem; font: .85rem/1.4 ui-sans-serif, system-ui, sans-serif; }
+.chart figcaption { font-weight: 600; font-size: .95rem; }
+.chart figcaption small { font-weight: 400; color: var(--soft); margin-left: .4rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; list-style: none; padding: 0; margin: .4rem 0 .8rem; color: var(--soft); }
+.legend i { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .4rem; }
+.concur { background: var(--one); } .leptos-0-8 { background: var(--two); } .leptos-0-7 { background: var(--three); }
+.legend .line { width: 0; height: .9rem; border-radius: 0; border-left: 1.5px dashed var(--soft); vertical-align: -.15rem; }
+
+.group { position: relative; display: grid; grid-template-columns: var(--label) 1fr; align-items: center; }
+.plot { position: relative; padding: .45rem 0; display: grid; gap: 2px;
+  background: repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px calc(100% / var(--most))); }
+.plot::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(100% / var(--most)); border-left: 1.5px dashed var(--soft); }
+.bar { display: block; height: 9px; width: calc(100% * var(--x) / var(--most)); border-radius: 0 4px 4px 0; }
+.group:hover .plot, .group:focus-visible .plot { background-color: color-mix(in srgb, var(--soft) 9%, transparent); }
+.axis { position: relative; height: 1.5rem; margin-left: var(--label); color: var(--soft); font-variant-numeric: tabular-nums; }
+.axis span { position: absolute; left: calc(100% * var(--x) / var(--most)); transform: translateX(-50%); }
+
+.tip { position: absolute; z-index: 1; right: 0; top: calc(100% - .3rem); display: none; padding: .5rem .8rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .14); pointer-events: none; }
+.tip span { display: block; color: var(--soft); white-space: nowrap; }
+.tip span b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.tip i { display: inline-block; width: .9rem; height: 3px; vertical-align: .25em; margin-right: .5rem; }
+.tip .vanilla { background: none; border-top: 1.5px dashed var(--soft); height: 0; }
+.group:hover .tip, .group:focus-visible .tip { display: block; }
+
+.numbers caption { text-align: left; font-weight: 600; padding-bottom: .3rem; }
+.numbers :is(td, th:not(:first-child)) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.numbers tbody th { color: var(--ink); }
+.numbers td small, .numbers td span { color: var(--soft); }
+.numbers tr > :last-child { padding-right: 0; }
+.sizes { max-width: 32rem; }
+
+@media (max-width: 40rem) {
+  .chart { --label: 0px; }
+  .group { grid-template-columns: 1fr; }
+  .group .name { padding-top: .5rem; }
+  .plot { padding: .2rem 0 .3rem; }
+}
+@media (forced-colors: active) { .bar, .legend i, .tip i { forced-color-adjust: none; } }

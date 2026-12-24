@@ -9,5 +9,6 @@ blood build demos --emit cdylib --target wasm32-unknown-unknown --opt 3 -o build
 cp web/concur.js web/site/*.{html,css,js,svg} site/
 cp examples/*.blood site/examples/
 node tools/build-book.mjs
+node tools/build-benchmark.mjs
 if [ -n "${REPO_URL:-}" ]; then sed -i "s|<!--repo-->|<a href=\"$REPO_URL\">Source</a>|" site/*.html; fi
 touch site/.nojekyll

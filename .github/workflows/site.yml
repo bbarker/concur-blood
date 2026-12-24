@@ -1,0 +1,60 @@
+# Tests everything on each push and pull request, and puts the site on GitHub Pages from main.
+# Once, before the first run: Settings → Pages → Source: GitHub Actions.
+name: Site
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      CHROMIUM: google-chrome
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Blood, wasm-opt, lld and tmux
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy clang lld tmux
+          tools/install.sh "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/blood" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tools/binaryen/bin" >> "$GITHUB_PATH"
+      - name: Test the code
+        run: blood check && tools/t.sh
+      - name: Build the site
+        run: tools/build-site.sh
+      - name: Test the site in Chrome
+        run: node test/examples.mjs chromium && node test/book.mjs chromium
+      - name: Test the site in Firefox
+        run: node test/examples.mjs firefox && node test/book.mjs firefox
+      - name: Test the examples in a terminal
+        run: blood build terminal_demos.main -o build/demos && node test/terminal.mjs
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
