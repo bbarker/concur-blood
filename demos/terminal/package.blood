@@ -6,7 +6,7 @@
 Package {
     name: "terminal_demos"
     entry: "terminal_demos.main"
-    deps: [Dep { name: "concur" }, Dep { name: "concur.terminal", caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env] }, Dep { name: "examples" }]
+    deps: [Dep { name: "concur" }, Dep { name: "concur.terminal", allow_ffi: true, caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env] }, Dep { name: "examples" }]
     caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env]
     ffi: Ffi { symbols: [] }
 }
