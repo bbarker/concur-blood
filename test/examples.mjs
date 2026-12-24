@@ -208,7 +208,7 @@ const tests = {
   },
   "tail-rec": async () => {
     await click("Start Tail Recursion Demo");
-    await shows("Recursive call # 40 ");
+    await until("forty rounds", `+document.querySelector("#tail-rec .stage").innerText.match(/call # (\\d+)/)?.[1] >= 40`);
     await click("Stop it!");
     assert.match(await text(), /Ran \d+ recursive calls\. Restart \(iteration # 2\)\?/);
   },

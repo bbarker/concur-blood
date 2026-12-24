@@ -148,7 +148,15 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
     return [r.x + r.width / 2, r.y + r.height / 2];
   })()`;
   const click = async (what, { nth = 0, count = 1 } = {}) => {
-    const at = await page.eval(locate(what, nth));
+    // An arrow key may still be scrolling the page, so wait until the element stands still.
+    let at = await page.eval(locate(what, nth));
+    for (let i = 0; at && i < 50; i++) {
+      await sleep(16);
+      const next = await page.eval(locate(what, nth));
+      const still = next && next[0] === at[0] && next[1] === at[1];
+      at = next;
+      if (still) break;
+    }
     if (!at) throw new Error(`nothing fits ${what}`);
     await page.mouse(at[0], at[1], count);
     await sleep(30);
