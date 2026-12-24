@@ -1,10 +1,16 @@
 /// Runs a Concur app in the terminal.
 ///
 /// ```blood
-/// pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
-///     let _ = concur.terminal.run(counters, concur.terminal.Options {})?
+/// pub fn main()
+///     needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
+///     fails { std.sys.IoError }
+/// {
+///     let _ = concur.terminal.run(counters, concur.terminal.Options { name: "counters" })?
 /// }
 /// ```
+///
+/// The program's `package.blood` needs `caps: [.Clock, .Env, .Fs, .Random, .Stdio, .Tty]` and
+/// `ffi: Ffi { symbols: [] }`. `starter/terminal` is a whole program.
 ///
 /// Tab and Shift+Tab go from one button, link or field to the next, Enter and Space press them,
 /// and the mouse works too. Ctrl+C leaves.

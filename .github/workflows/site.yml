@@ -32,7 +32,7 @@ jobs:
           echo "$RUNNER_TEMP/tools/blood" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/tools/binaryen/bin" >> "$GITHUB_PATH"
       - name: Test the code
-        run: blood check && tools/t.sh
+        run: blood check && blood test
       - name: Build the site
         run: tools/build-site.sh
       - name: Test the site in Chrome
