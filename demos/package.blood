@@ -1,0 +1,6 @@
+Package {
+    name: "demos"
+    deps: [Dep { name: "concur" }, Dep { name: "examples" }]
+    caps: []
+    ffi: Ffi { symbols: ["concur"] }
+}

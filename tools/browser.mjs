@@ -61,7 +61,8 @@ function launch(program, args, pattern) {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/// Opens a browser with one page. The page has `goto`, `eval`, `click`, `type`, `press`,
+/// Opens a browser with one page. The page has `goto`, `eval`, `click`, `type`, `press` (for so
+/// many milliseconds),
 /// `screenshot`, `errors` (console errors and uncaught exceptions) and `close`.
 export async function open(name, { width = 1000, height = 800, touch = false } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "concur-"));
@@ -91,9 +92,10 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
       return r.result.value;
     };
     const KEYS = { Enter: ["\r", 13], Tab: ["", 9], Backspace: ["", 8], Escape: ["", 27], ArrowLeft: ["", 37], ArrowUp: ["", 38], ArrowRight: ["", 39], ArrowDown: ["", 40], " ": [" ", 32] };
-    const key = async (k) => {
-      const [text, code] = KEYS[k] ?? [k, k.toUpperCase().charCodeAt(0)];
+    const key = async (k, ms = 0) => {
+      const [text, code] = KEYS[k] ?? [k, /\w/.test(k) ? k.toUpperCase().charCodeAt(0) : 0];
       await send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key: k, text, windowsVirtualKeyCode: code });
+      if (ms) await sleep(ms);
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, windowsVirtualKeyCode: code });
     };
     page = {
@@ -128,7 +130,7 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
       goto: (url) => browser.send("browsingContext.navigate", { context, url, wait: "complete" }),
       mouse: (x, y, count = 1) => browser.send("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", actions: [{ type: "pointerMove", x: Math.round(x), y: Math.round(y) },
         ...Array.from({ length: count }, () => [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]).flat()] }] }),
-      press: (k) => browser.send("input.performActions", { context, actions: [{ type: "key", id: "keys", actions: [{ type: "keyDown", value: KEYS[k] ?? k }, { type: "keyUp", value: KEYS[k] ?? k }] }] }),
+      press: (k, ms = 0) => browser.send("input.performActions", { context, actions: [{ type: "key", id: "keys", actions: [{ type: "keyDown", value: KEYS[k] ?? k }, { type: "pause", duration: ms }, { type: "keyUp", value: KEYS[k] ?? k }] }] }),
       screenshot: async (file) => fs.writeFileSync(file, Buffer.from((await browser.send("browsingContext.captureScreenshot", { context })).data, "base64")),
       quit: () => browser.send("browser.close").catch(() => {}),
     };
@@ -154,7 +156,7 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
   return {
     name, errors, sleep, ...page, click,
     type: async (text) => { for (const c of text) await page.press(c); await sleep(30); },
-    press: async (k) => { await page.press(k); await sleep(30); },
+    press: async (k, ms) => { await page.press(k, ms); await sleep(30); },
     close: async () => {
       const gone = new Promise((done) => child.on("exit", done));
       await page.quit();

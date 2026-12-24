@@ -209,7 +209,8 @@ class Mount {
     app.reserve(size);
     const count = app.call(4, this.handle, 0n, 0, size);
     const memory = app.wasm.memory.buffer;
-    this.patch(new Uint32Array(memory, app.at, count), decoder.decode(new Uint8Array(memory, app.at + count * 4, size - count * 4)));
+    // A copy: a custom element may start another app while this one is being drawn.
+    this.patch(new Uint32Array(memory, app.at, count).slice(), decoder.decode(new Uint8Array(memory, app.at + count * 4, size - count * 4)));
   }
 
   tell(name, arg) {

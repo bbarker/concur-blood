@@ -82,6 +82,17 @@ fn draw(mut d: concur.Node<Happened>, f: Figure) {
 }
 
 pub fn jumper(mut ui: concur.Ui) -> Option<()> {
+    ui.forever(()) { ui, _ =>
+        // The arrow keys belong to the page until this is clicked.
+        ui.button("Start")?
+        ui.div { d =>
+            d.add(walk)
+            d.button("Stop") { () }
+        }
+    }
+}
+
+fn walk(mut ui: concur.Ui) -> Option<()> {
     let start = Figure { x: 40.0, y: 0.0, vx: 0.0, vy: 0.0, left: false, time: 0, keys: "", size: (0, 0) }
     ui.forever(move start) { ui, f =>
         let happened = ui.div { d =>
@@ -103,6 +114,7 @@ pub fn jumper(mut ui: concur.Ui) -> Option<()> {
 
 test "the figure walks, jumps and lands" {
     let page = concur.Page.open(jumper)
+    page.click("Start")
     page.answer("window-size", "1024 768")
     assert page.attr("svg:svg", "width") == "600"
     assert page.attr("svg:svg", "aria-label") == "A figure that stands"
@@ -123,4 +135,6 @@ test "the figure walks, jumps and lands" {
         page.answer("frame", "$time")
     }
     assert page.attr("svg:svg", "aria-label") == "A figure that stands"
+    page.click("Stop")
+    assert page.waiting().is_empty()
 }

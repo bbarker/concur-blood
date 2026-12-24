@@ -1,0 +1,46 @@
+/// Every example in one module. The page starts each on its own, by its number here;
+/// `web/site/demos.js` has the same list.
+namespace demos
+
+fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
+    match which {
+        0 => examples.hello.hello(mut ui),
+        1 => examples.counter.counters(mut ui),
+        2 => examples.focus_count.focus_count(mut ui),
+        3 => examples.feet_to_inches.feet_to_inches(mut ui),
+        4 => examples.login.login(mut ui),
+        5 => examples.routing.routing(mut ui),
+        6 => examples.tabs.tabs_demo(mut ui),
+        7 => examples.wire.wires(mut ui),
+        8 => examples.interop.interop(mut ui),
+        9 => examples.keyboard.keypad(mut ui),
+        10 => examples.signals.counting(mut ui),
+        11 => examples.edit_headings.edit_headings(mut ui),
+        12 => examples.edit_headings_signals.edit_headings_signals(mut ui),
+        13 => examples.todos.todos(mut ui),
+        14 => examples.calc.calc(mut ui),
+        15 => examples.ajax.ajax(mut ui),
+        16 => examples.color.color(mut ui),
+        17 => examples.timers.timers(mut ui),
+        18 => examples.elm.elm(mut ui),
+        19 => examples.button_list.button_list(mut ui),
+        20 => examples.tail_rec.tail_rec(mut ui),
+        21 => examples.bug.bug(mut ui),
+        22 => examples.performance.performance(mut ui),
+        23 => examples.click_counter.click_counter(mut ui),
+        24 => examples.todomvc.todomvc(mut ui),
+        25 => examples.jumper.jumper(mut ui),
+        26 => examples.hilo.hilo(mut ui),
+        27 => examples.splits.splits(mut ui),
+        28 => examples.menu.menu_demo(mut ui),
+        29 => examples.multi_entry.multi_entry(mut ui),
+        30 => examples.snake.lucky_number(mut ui),
+        31 => examples.snake.snake(mut ui),
+        _ => ui.text("There is no such demo."),
+    }
+}
+
+@export("concur")
+pub fn concur_entry(op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 {
+    concur.serve(app, op, handle, n, data, mut out)
+}
