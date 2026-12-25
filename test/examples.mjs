@@ -318,6 +318,26 @@ const tests = {
     await page.press("ArrowUp");
     await until("the snake to run into the wall", `document.querySelector("#snake .stage").innerText.includes("Your best snake was")`);
   },
+  drop: async () => {
+    const label = () => get("svg", `$.getAttribute("aria-label")`);
+    const start = await label();
+    await click("Start");
+    const scroll = await page.eval("scrollY");
+    await page.press("ArrowRight", 300);
+    assert.notEqual(await label(), start);
+    await page.press("ArrowDown", 80);
+    assert.equal(await page.eval("scrollY"), scroll);
+    await page.press("p");
+    await shows("Time stands still.");
+    const now = await label();
+    await page.sleep(60);
+    assert.equal(await label(), now);
+    await click("Go on");
+    await shows("Walk with the arrow keys.");
+    // Two bugs, the drop, and the letters that it has not come to yet.
+    assert.ok([7, 8].includes(await count("use")));
+    assert.ok(await get("use:last-of-type", "$.getBoundingClientRect().width > 20"));
+  },
   "seven-guis": async () => {
     await click("Count");
     await click("Count");

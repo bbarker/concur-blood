@@ -18,7 +18,7 @@ fn hello(mut ui: concur.Ui) -> Option<()> {
 The site has three parts, and you can build it yourself with `tools/build-site.sh`:
 
 - **The book** explains everything on one page, with demos that run in it.
-- **The examples** are those of all the Concurs and a few new ones, 44 in total, with their source.
+- **The examples** are those of all the Concurs and a few new ones, 45 in total, with their source.
 - **The benchmark** compares Concur with Leptos and plain JavaScript.
 
 ## What is here
