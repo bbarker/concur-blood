@@ -27,6 +27,7 @@ fn demos() -> Vec<Demo> {
         Demo { name: "menu", about: "a menu that opens in place" },
         Demo { name: "lucky", about: "upstream's example for the terminal" },
         Demo { name: "snake", about: "the game" },
+        Demo { name: "drop", about: "a small game with pictures that move" },
         Demo { name: "7guis", about: "a counter, a converter, a form and a timer" },
         Demo { name: "pocket", about: "a pocket calculator" },
         Demo { name: "names", about: "a list to filter and change" },
@@ -68,6 +69,7 @@ fn show(mut ui: concur.Ui, name: str) -> Option<()> {
         "elsewhere" => examples.elsewhere.elsewhere(mut ui),
         "replica" => examples.replica.replica(mut ui),
         "rain" => rain(mut ui),
+        "drop" => small_game(mut ui),
         _ => examples.snake.snake(mut ui),
     }
 }
@@ -114,13 +116,13 @@ fn app(mut ui: concur.Ui) -> Option<()> {
 
 const CSS: str = "
 .hint { opacity: 0.6; margin-top: 1 }
-.board { white-space: pre }
+.board, .stamps { white-space: pre }
 .new-todo { width: 100% }
 .todo-list, .filters { list-style: none }
 .filters { display: flex; gap: 2 }
 "
 
 pub fn main() needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc } fails { std.sys.IoError } {
-    let rain = Rain.new()
-    let _ = concur.terminal.run_with(app, concur.terminal.Options { name: "concur-demos", css: CSS, rate: 30 }, mut rain)?
+    let behind = Behind { rain: Rain.new(), sprites: [] }
+    let _ = concur.terminal.run_with(app, concur.terminal.Options { name: "concur-demos", css: CSS, rate: 30 }, mut behind)?
 }

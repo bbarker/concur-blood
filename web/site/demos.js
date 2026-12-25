@@ -51,4 +51,5 @@ export const demos = [
   ["replica", "Concur Replica", "replica", "https://github.com/concurhaskell/concur-replica/blob/master/examples/Misc/Main.hs", "Upstream these run on a server, and only the changes go to the browser."],
   ["pocket-calc", "Pocket calculator", "pocket_calc", "https://github.com/purescript-concur/purescript-concur-vdom-starter/blob/master/src/SimpleCalculator.purs", "The operator goes between the numbers here. From the starter kit of the virtual DOM backend."],
   ["layout", "A page layout", "layout", "https://github.com/purescript-concur/purescript-concur-ui/blob/master/src/Main.purs", "A page with a switch in its header. Upstream it shows Concur UI, a port of Elm UI."],
+  ["drop", "A small game", "drop", null, "Pictures that move, in the colours of Blood. Click Start, then walk with the arrow keys. It runs in a terminal too."],
 ].map(([id, title, file, upstream, about], app) => ({ id, title, file: `examples/${file}.blood`, upstream, about, app }));

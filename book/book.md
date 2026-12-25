@@ -586,7 +586,7 @@ blood build hello.main -o hello
 ./hello
 ```
 
-`run` ends when the widget finishes, and then returns `true`. If the user leaves with Ctrl+C, it returns `false`. The repository has a program with 27 of the examples, from the counter to a spreadsheet and Snake:
+`run` ends when the widget finishes, and then returns `true`. If the user leaves with Ctrl+C, it returns `false`. The repository has a program with 28 of the examples, from the counter to a spreadsheet and Snake:
 
 ```sh
 blood build terminal_demos.main -o build/demos && build/demos
@@ -646,6 +646,8 @@ concur.terminal.run_with(app, concur.terminal.Options { name: "sea", rate: 30 },
 ```
 
 The page and what is behind it talk in the way you know from [JavaScript](#effects-of-your-own). `ui.tell` arrives in `tell`. `ui.call` arrives in `start`, which keeps the number and answers when it likes, with `screen.reply`. If the widget is gone before that, `cancel` says so. `click` gets the clicks that hit nothing on the page. `demos/terminal/rain.blood` is a complete example.
+
+With `screen.pictures()` it can also draw where the page has a picture. The small game among the [examples](examples.html#drop) does that: on a web page its room is an SVG, and in a terminal `demos/terminal/room.blood` draws the same room, in cells that the page keeps free.
 
 ### What is different
 

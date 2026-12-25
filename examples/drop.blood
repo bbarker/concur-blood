@@ -1,0 +1,371 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// A very small game with pictures that move, in the colours of blood-lang.org. The page asks for
+/// keys and for the next frame, and what comes back makes the next state of the room.
+///
+/// How the room is drawn is up to whoever starts it: here it is an SVG, and in a terminal
+/// `demos/terminal/room.blood` draws it where the page keeps cells free.
+namespace examples.drop
+
+/// The room in pixels.
+pub const WIDTH: u64 = 80
+pub const HEIGHT: u64 = 40
+/// Tiles are 4 pixels wide and high, and pictures are 8.
+const TILE: u64 = 4
+const ROOM: [str; 10] = [
+    "####################",
+    "#......#...........#",
+    "#......#...........#",
+    "#..........##......#",
+    "#..........##......#",
+    "#..##..........##..#",
+    "#..##..........##..#",
+    "#.......#..........#",
+    "#.......#..........#",
+    "####################",
+]
+
+const WORD: [str; 5] = ["B", "L", "O", "O", "D"]
+const PLACES: [(f64, f64); 5] = [(20.0, 4.0), (32.0, 4.0), (68.0, 4.0), (4.0, 28.0), (68.0, 28.0)]
+
+/// Each letter is a pixel, in one of the [[COLORS]].
+const PICTURES: [str; 8] = [
+    // The drop, in the middle of a step and with both feet on the ground.
+"...RR...
+..RRRR..
+..RRRR..
+.RRRRRR.
+.RRKRKR.
+.RRRRRR.
+..RRRR..
+...DD...",
+"...RR...
+..RRRR..
+..RRRR..
+.RRRRRR.
+.RRKRKR.
+.RRRRRR.
+..RRRR..
+.DD..DD.",
+    // A bug, with its legs one way and the other.
+".W....W.
+..W..W..
+..GGGG..
+W.KGGK.W
+.GGGGGG.
+WGGDDGGW
+.GGGGGG.
+W.GGGG.W",
+"..W..W..
+..W..W..
+W.GGGG.W
+..KGGK..
+WGGGGGGW
+.GGDDGG.
+WGGGGGGW
+..GGGG..",
+    // Letters like stamps.
+"RRRRRRRR
+RKKKKKRR
+RKKRRKKR
+RKKKKKRR
+RKKRRKKR
+RKKRRKKR
+RKKKKKRR
+RRRRRRRR",
+"RRRRRRRR
+RKKRRRRR
+RKKRRRRR
+RKKRRRRR
+RKKRRRRR
+RKKRRRRR
+RKKKKKKR
+RRRRRRRR",
+"RRRRRRRR
+RRKKKKRR
+RKKRRKKR
+RKKRRKKR
+RKKRRKKR
+RKKRRKKR
+RRKKKKRR
+RRRRRRRR",
+"RRRRRRRR
+RKKKKKRR
+RKKRRKKR
+RKKRRKKR
+RKKRRKKR
+RKKRRKKR
+RKKKKKRR
+RRRRRRRR",
+]
+const COLORS: [(u8, u32); 5] = [('R', 0xdc1f3a), ('D', 0x8a1226), ('K', 0x0a0a0a), ('G', 0x8f8f8f), ('W', 0xe4e4e4)]
+const STAMPS: [u64; 5] = [4, 5, 6, 6, 7]
+
+/// A picture somewhere in the room.
+@derive(std.Json, Copy)
+pub struct Sprite { pub picture: u64, pub x: i64, pub y: i64, pub mirrored: bool }
+
+@derive(Copy)
+struct Bug { x: f64, y: f64, vx: f64, vy: f64 }
+
+pub struct World {
+    x: f64
+    y: f64
+    mirrored: bool
+    /// How far it has walked, which moves its feet.
+    walked: f64
+    bugs: [Bug; 2]
+    found: [bool; 5]
+    seconds: f64
+    /// When it was drawn last, in milliseconds.
+    time: u64
+    keys: str
+    paused: bool
+}
+
+fn World.new() -> World {
+    World {
+        x: 4.0, y: 4.0, mirrored: false, walked: 0.0, found: [false; 5], seconds: 0.0, time: 0, keys: "", paused: false,
+        bugs: [Bug { x: 32.0, y: 12.0, vx: -16.0, vy: 0.0 }, Bug { x: 52.0, y: 28.0, vx: 0.0, vy: -13.0 }],
+    }
+}
+
+/// Whether there is a wall at a pixel.
+pub fn is_wall(x: u64, y: u64) -> bool { x >= WIDTH || y >= HEIGHT || ROOM[y / TILE].byte(x / TILE) == '#' }
+
+/// Whether someone fits there. They are a little narrower than their pictures.
+fn is_free(x: f64, y: f64) -> bool {
+    let (left, top) = ((x + 1.0).to_u64(), (y + 0.5).to_u64())
+    !is_wall(left, top) && !is_wall(left + 6, top) && !is_wall(left, top + 7) && !is_wall(left + 6, top + 7)
+}
+
+fn World.step(mut w: World, now: u64) {
+    // After a pause, go on as if nothing happened.
+    let dt = if w.time == 0 || now < w.time || now - w.time > 100 { 0.016 } else { (now - w.time).to_f64() / 1000.0 }
+    w.time = now
+    w.seconds += dt
+    let way = 32.0 * dt
+    let (dx, dy) = (0.0f64, 0.0f64)
+    if w.keys.contains("ArrowLeft") { dx -= way }
+    if w.keys.contains("ArrowRight") { dx += way }
+    if w.keys.contains("ArrowUp") { dy -= way }
+    if w.keys.contains("ArrowDown") { dy += way }
+    if dx != 0.0 { w.mirrored = dx < 0.0 }
+    // One after the other, so that it slides along a wall.
+    if is_free(w.x + dx, w.y) { w.x += dx }
+    if is_free(w.x, w.y + dy) { w.y += dy }
+    w.walked = if dx == 0.0 && dy == 0.0 { 0.0 } else { w.walked + way }
+    for i in 0..w.bugs.len() {
+        let b = w.bugs[i]
+        if is_free(b.x + b.vx * dt, b.y + b.vy * dt) {
+            w.bugs[i] = Bug { x: b.x + b.vx * dt, y: b.y + b.vy * dt, ..b }
+        } else {
+            w.bugs[i] = Bug { vx: -b.vx, vy: -b.vy, ..b }
+        }
+        // A bug takes you back to where you began.
+        if w.is_near(b.x, b.y) {
+            w.x = 4.0
+            w.y = 4.0
+        }
+    }
+    for i in 0..5 { if w.is_near(PLACES[i].0, PLACES[i].1) { w.found[i] = true } }
+}
+
+fn World.is_near(w: World, x: f64, y: f64) -> bool { (w.x - x).abs() < 6.0 && (w.y - y).abs() < 6.0 }
+
+fn World.is_done(w: World) -> bool { w.found == [true; 5] }
+
+/// Everything that is to be drawn, from the back to the front.
+pub fn World.sprites(w: World) -> Vec<Sprite> {
+    let out: Vec<Sprite> = []
+    for i in 0..5 { if !w.found[i] { out.push(Sprite { picture: STAMPS[i], x: PLACES[i].0.to_i64(), y: PLACES[i].1.to_i64(), mirrored: false }) } }
+    let beat = (w.seconds * 6.0).to_u64() % 2
+    for b in w.bugs { out.push(Sprite { picture: 2 + beat, x: b.x.round().to_i64(), y: b.y.round().to_i64(), mirrored: false }) }
+    out.push(Sprite { picture: if (w.walked / 4.0).to_u64() % 2 == 1 { 0 } else { 1 }, x: w.x.round().to_i64(), y: w.y.round().to_i64(), mirrored: w.mirrored })
+    out
+}
+
+/// The colour of a sprite at a pixel of the room, if it is there.
+pub fn Sprite.color_at(s: Sprite, x: i64, y: i64) -> Option<u32> {
+    let (px, py) = (x - s.x, y - s.y)
+    if px < 0 || py < 0 || px > 7 || py > 7 { return .None }
+    let letter = PICTURES[s.picture].byte((py * 9 + if s.mirrored { 7 - px } else { px }).to_u64())
+    for c in COLORS { if c.0 == letter { return .Some(c.1) } }
+    .None
+}
+
+// ---- The page ------------------------------------------------------------------------------------
+
+enum Happened { Tick(u64), Keys(str), Pause }
+
+const ARROWS: str = "ArrowDown ArrowLeft ArrowRight ArrowUp"
+
+pub fn drop(mut ui: concur.Ui) -> Option<()> { game(mut ui, room) }
+
+/// The game. `show` draws the room, and doesn't finish.
+pub fn game(mut ui: concur.Ui, show: fn(mut concur.Ui, World) -> Option<()>) -> Option<()> {
+    let stored = ui.load("drop-best")? ?? ""
+    let best: Option<f64> = (try std.num.parse_f64(stored)).ok()
+    ui.forever((best, "Find the five letters. Mind the bugs.")) { ui, known =>
+        ui.div { d =>
+            d.class("drop")
+            stamps(mut d, World.new())
+            d.add { ui => show(mut ui, World.new()) }
+            d.p { d => d.text(known.1) }
+            d.button("Start") { () }
+        }?
+        // The arrow keys belong to the page until now.
+        let time = play(mut ui, show)?
+        let best = if known.0 is .Some(before) { if before < time { before } else { time } } else { time }
+        ui.store("drop-best", "$best")?
+        .Some((.Some(best), "Stupidly fast: ${tenths(time)} s. Your best is ${tenths(best)} s."))
+    }
+}
+
+fn tenths(seconds: f64) -> str {
+    let n = (seconds * 10.0).to_u64()
+    "${n / 10}.${n % 10}"
+}
+
+/// Plays until all the letters are found, and finishes with the seconds it took.
+fn play(mut ui: concur.Ui, show: fn(mut concur.Ui, World) -> Option<()>) -> Option<f64> {
+    ui.loop_state(World.new()) { ui, w =>
+        let happened = ui.div { d =>
+            d.class("drop")
+            stamps(mut d, w)
+            d.add { ui => show(mut ui, w).map { move _ => Happened.Pause } }
+            d.p { d => d.text(if w.paused { "Time stands still." } else { "Walk with the arrow keys. P is for a pause." }) }
+            d.button(if w.paused { "Go on" } else { "Pause" }) { .Pause }
+            d.add { ui => ui.retry_until({ key => key == "p" }) { ui => ui.key_press("p") }.map { move _ => .Pause } }
+            d.add { ui => .Some(.Keys(ui.keys_held(ARROWS, w.keys)?)) }
+            // In a pause nobody asks for the next frame, and so nothing moves.
+            if !w.paused { d.add { ui => .Some(.Tick(ui.next_frame()?)) } }
+        }?
+        let next = w.clone()
+        match happened {
+            .Tick(now) => next.step(now),
+            .Keys(keys) => next.keys = keys.clone(),
+            .Pause => next.paused = !w.paused,
+        }
+        .Some(if next.is_done() { .Done(next.seconds) } else { .Next(next) })
+    }
+}
+
+/// The letters that were found, and the time.
+fn stamps<A: std.Storable>(mut d: concur.Node<A>, w: World) {
+    d.div { d =>
+        d.class("stamps")
+        for i in 0..5 {
+            d.span { d =>
+                d.style(if w.found[i] { "background: #dc1f3a; color: #0a0a0a; font-weight: bold" } else { "background: #1c1c1c; color: #777777" })
+                d.text(" ${WORD[i]} ")
+            }
+            d.text(" ")
+        }
+        d.text(" ${tenths(w.seconds)} s")
+    }
+}
+
+/// The room as an SVG. The pictures are in it once, and are used wherever a sprite is: when one moves,
+/// only its place changes on the page.
+fn room(mut ui: concur.Ui, w: World) -> Option<()> {
+    ui.svg { d =>
+        d.view_box("0 0 $WIDTH $HEIGHT")
+        d.role("img")
+        d.aria_label("A drop at ${w.x.to_u64()}, ${w.y.to_u64()} in a room with two bugs")
+        d.svg_defs { d =>
+            d.svg_pattern { d =>
+                d.id("drop-wall")
+                d.width("2")
+                d.height("2")
+                d.attr("patternUnits", "userSpaceOnUse")
+                d.attr("patternTransform", "rotate(45)")
+                d.svg_rect { d => d.width("2"); d.height("2"); d.fill("#1a090d") }
+                d.svg_rect { d => d.width("0.7"); d.height("2"); d.fill("#5a1020") }
+            }
+            for i in 0..PICTURES.len() {
+                d.svg_g { d =>
+                    d.id("drop-$i")
+                    for c in COLORS {
+                        let shape = pixels(PICTURES[i], c.0)
+                        if shape != "" { d.svg_path { d => d.d(shape); d.fill("#${std.text.fmt_hex_u64(c.1.to_u64(), 6)}") } }
+                    }
+                }
+            }
+        }
+        let (walls, edges) = outline()
+        d.svg_path { d => d.d(walls); d.fill("url(#drop-wall)") }
+        d.svg_path { d => d.d(edges); d.stroke("#dc1f3a"); d.stroke_width("0.5") }
+        for s in w.sprites() {
+            d.svg_use { d =>
+                d.href("#drop-${s.picture}")
+                d.transform(if s.mirrored { "translate(${s.x + 8} ${s.y}) scale(-1 1)" } else { "translate(${s.x} ${s.y})" })
+            }
+        }
+    }
+}
+
+/// The pixels of a picture that have this letter, as the path of a shape.
+fn pixels(picture: str, letter: u8) -> str {
+    let path = ""
+    for i in 0..picture.len() { if picture.byte(i) == letter { path.push("M${i % 9} ${i / 9}h1v1h-1z") } }
+    path
+}
+
+/// The walls as the path of a shape, and the lines below them.
+fn outline() -> (str, str) {
+    let (walls, edges) = ("", "")
+    for y in 0..HEIGHT / TILE {
+        for x in 0..WIDTH / TILE {
+            let (px, py) = (x * TILE, y * TILE)
+            if !is_wall(px, py) { continue }
+            walls.push("M$px ${py}h4v4h-4z")
+            if py + TILE < HEIGHT && !is_wall(px, py + TILE) { edges.push("M$px ${py + TILE}h4") }
+        }
+    }
+    (walls, edges)
+}
+
+test "pictures are eight by eight" {
+    for p in PICTURES { for i in 0..p.len() { assert p.len() == 71 && (p.byte(i) == '\n') == (i % 9 == 8) } }
+    let drop = Sprite { picture: 1, x: 10, y: 5, mirrored: false }
+    // One of its eyes, which look to where it goes.
+    assert drop.color_at(15, 9) == .Some(0x0a0a0a) && drop.color_at(10, 5).is_none() && drop.color_at(9, 9).is_none()
+    assert Sprite { mirrored: true, ..drop }.color_at(12, 9) == .Some(0x0a0a0a)
+}
+
+test "the drop walks, stops at a wall and finds a letter" {
+    let page = concur.Page.open(drop)
+    page.fail_call("load", "nothing stored")
+    assert page.text().contains("Find the five letters.")
+    page.click("Start")
+    page.answer("held", "ArrowRight")
+    for i in 1..10 { page.answer("frame", "${i * 50}") }
+    assert page.attr("svg:svg", "aria-label").starts_with("A drop at 17, 4 ")
+    for i in 10..60 { page.answer("frame", "${i * 50}") }
+    // The wall is at 28, and the picture has a free column on each side.
+    assert page.attr("svg:svg", "aria-label").starts_with("A drop at 20, 4 ")
+    assert page.count("svg:use") == 7
+    page.click("Pause")
+    assert page.text().contains("Time stands still.")
+    assert !page.waiting().contains("frame ")
+    page.answer("key", "x")
+    page.answer("key", "p")
+    assert page.waiting().contains("frame ")
+}
+
+test "a bug takes you back, and all the letters end the game" {
+    let w = World.new()
+    w.x = 30.0
+    w.y = 12.0
+    w.step(16)
+    assert w.x == 4.0 && w.y == 4.0 && !w.is_done()
+    for p in PLACES {
+        w.x = p.0
+        w.y = p.1
+        w.step(32)
+    }
+    assert w.is_done() && w.sprites().len() == 3
+}

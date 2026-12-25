@@ -60,6 +60,10 @@ details pre { max-height: 32rem; } .upstream { font-size: .9rem; color: var(--so
 .board { width: fit-content; font: 14px/1.2 ui-monospace, monospace; white-space: pre; user-select: none; }
 .board > div { height: 1.2em; } .board span { display: inline-block; height: 100%; }
 .jumper { display: block; max-width: 100%; border-radius: 6px; }
+.drop { background: #0a0a0a; color: #e4e4e4; padding: 1rem; border-radius: 6px; font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+.drop svg { display: block; width: 100%; max-width: 640px; margin: .6rem 0; shape-rendering: crispEdges; }
+.drop .stamps { white-space: pre; }
+.drop button { background: #dc1f3a; color: #0a0a0a; border: 0; border-radius: 2px; font-weight: 700; text-transform: uppercase; }
 .test-data { width: 100%; } .test-data tr.danger { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .test-data a { cursor: pointer; } .test-data .glyphicon-remove::before { content: "×"; color: var(--accent); font-size: 1.2em; }
 .todoapp { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; max-width: 32rem; margin: 0 auto; }

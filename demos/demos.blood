@@ -52,6 +52,7 @@ fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
         41 => examples.replica.replica(mut ui),
         42 => examples.pocket_calc.pocket_calc(mut ui),
         43 => examples.layout.layout(mut ui),
+        44 => examples.drop.drop(mut ui),
         // The book finds its demos here by name.
         100 => book.tour.hello_demo(mut ui),
         101 => book.tour.numbers_demo(mut ui),

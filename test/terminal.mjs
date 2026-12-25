@@ -188,6 +188,19 @@ const examples = {
     assert.match(screen("-e"), /\x1b\[[\d;]*43m/);
     await shows("Your best snake was");
   },
+  drop: async () => {
+    tmux("resize-window", "-x", "84", "-y", "30");
+    await click("[Start]");
+    await shows("[Pause]");
+    // The first letter is a stamp in the crimson of the walls, with black in it.
+    assert.match(screen("-e"), /38;2;220;31;58/);
+    const room = () => screen("-e").split("\n").slice(3, 6).join("\n");
+    const before = room();
+    await press("Right", "Right", "Right");
+    assert.notEqual(room(), before);
+    await press("p");
+    await shows("Time stands still.");
+  },
   "7guis": async () => {
     tmux("resize-window", "-x", "70", "-y", "40");
     await shows("[Reset]");
@@ -266,7 +279,7 @@ const examples = {
 
 const others = {
   "the menu opens an example and comes back": async () => {
-    await start(program);
+    await start(program, [70, 36]);
     await shows("[replica]");
     await press("BTab", "Enter");
     await shows("Todos with a filter");

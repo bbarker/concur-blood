@@ -1,0 +1,64 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+/// The room of the small game in a terminal. The page keeps cells free for it, like for any picture, and
+/// says which sprites are where. This draws them there: each character is two pixels, one above the other.
+namespace terminal_demos
+
+const DARK: u32 = 0x0a0a0a
+
+/// What the page shows instead of the SVG.
+fn room(mut ui: concur.Ui, w: examples.drop.World) -> Option<()> {
+    ui.tell_json("sprites", w.sprites())?
+    ui.canvas { d =>
+        d.id("room")
+        d.style("display: block; width: ${examples.drop.WIDTH}ch; height: ${examples.drop.HEIGHT / 2}em")
+    }
+}
+
+fn small_game(mut ui: concur.Ui) -> Option<()> { examples.drop.game(mut ui, room) }
+
+/// The colour of a pixel of the room.
+fn color_at(sprites: Vec<examples.drop.Sprite>, x: u64, y: u64) -> u32 {
+    let color = if examples.drop.is_wall(x, y) { if !examples.drop.is_wall(x, y + 1) { 0xdc1f3a } else if (x + y) % 3 == 0 { 0x5a1020 } else { 0x1a090d } } else { DARK }
+    for s in sprites { if s.color_at(x.to_i64(), y.to_i64()) is .Some(c) { color = c } }
+    color
+}
+
+/// Draws the room where the page has its picture. Returns false if there is none.
+fn draw_room(mut screen: concur.Screen, sprites: Vec<examples.drop.Sprite>) -> bool {
+    for p in screen.pictures() {
+        if p.id != "room" { continue }
+        let cells: Vec<concur.Cell> = []
+        for y in 0..screen.height().to_i64() {
+            for x in 0..screen.width() {
+                if y < p.y || y >= p.y + p.height.to_i64() || x < p.x || x >= p.x + p.width {
+                    cells.push(concur.Cell.new(32, concur.Paint { bg: concur.RGB | DARK }))
+                    continue
+                }
+                let (px, py) = (x - p.x, (y - p.y).to_u64() * 2)
+                cells.push(concur.Cell.new(0x2580, concur.Paint { fg: concur.RGB | color_at(sprites, px, py), bg: concur.RGB | color_at(sprites, px, py + 1) }))
+            }
+        }
+        screen.backdrop(move cells)
+        return true
+    }
+    false
+}
+
+/// What goes on behind the page: the room if there is one, and otherwise the rain.
+struct Behind { rain: Rain, sprites: Vec<examples.drop.Sprite> }
+
+impl concur.terminal.Extra for Behind {
+    fn tick(mut extra: Self, mut screen: concur.Screen, seconds: f64) {
+        if !draw_room(mut screen, extra.sprites) { extra.rain.tick(mut screen, seconds) }
+    }
+    fn start(mut extra: Self, mut screen: concur.Screen, id: u64, name: str, arg: str) -> bool { extra.rain.start(mut screen, id, name, arg) }
+    fn cancel(mut extra: Self, id: u64) { extra.rain.cancel(id) }
+    fn tell(mut extra: Self, mut screen: concur.Screen, name: str, arg: str) {
+        if name != "sprites" { return extra.rain.tell(mut screen, name, arg) }
+        let given: Option<Vec<examples.drop.Sprite>> = (try std.json.decode<Vec<examples.drop.Sprite>>(arg)).ok()
+        if given is .Some(sprites) { extra.sprites = sprites.clone() }
+    }
+    fn click(mut extra: Self, mut screen: concur.Screen, x: u64, y: u64) { extra.rain.click(mut screen, x, y) }
+}
