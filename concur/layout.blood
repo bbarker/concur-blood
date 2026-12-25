@@ -782,7 +782,8 @@ fn options_of(ui: Ui, t: Tree, node: u64) -> Vec<(str, str, bool)> {
         if t.is_element(at) && ui.name_of(t.nodes[at].tag) == "option" {
             let text = t.text_in(at)
             let marked = t.attr(ui, at, "selected")
-            options.push((t.attr(ui, at, "value") ?? text, text.clone(), marked is .Some(m) && m != ""))
+            let value = t.attr(ui, at, "value") ?? text.clone()
+            options.push((move value, move text, marked is .Some(m) && m != ""))
         }
         at = t.after(at, node)
     }

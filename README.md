@@ -35,7 +35,7 @@ The site has three parts, and you can build it yourself with `tools/build-site.s
 
 ## Try it
 
-You need Blood 0.0.22 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
+You need Blood 0.0.23 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
 
 ```sh
 tools/build-site.sh                 # the site, into site/

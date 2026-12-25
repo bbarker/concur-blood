@@ -96,7 +96,20 @@ pub fn run(app: fn(mut concur.Ui) -> Option<()>, options: Options) -> bool
 }
 
 /// Runs `app` as [[run]] does, with something beside it.
+///
+/// When it fails, it also says why on standard error: of a failure that leaves `main`, Blood only
+/// prints the type.
 pub fn run_with<E: Extra>(app: fn(mut concur.Ui) -> Option<()>, options: Options, mut extra: E) -> bool
+    needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
+    fails { std.sys.IoError }
+{
+    let result = try take_over(app, options, mut extra)
+    if result is .Err(e) { std.sys.Stdio.eprintln("${e.path}: ${e.kind.message()}") }
+    result?
+}
+
+/// Takes the terminal, runs the app, and gives the terminal back.
+fn take_over<E: Extra>(app: fn(mut concur.Ui) -> Option<()>, options: Options, mut extra: E) -> bool
     needs { std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.os.Libc }
     fails { std.sys.IoError }
 {

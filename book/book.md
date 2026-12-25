@@ -21,7 +21,7 @@ You need to know a little Blood: functions, `match`, `Option` and closures. You 
 
 ### Installation
 
-You need two things: Blood, and a browser. This version was written with Blood 0.0.22. Blood is young and changes quickly, so another version may need small changes. Its [own page](https://github.com/anomalyco/blood) says how to install it.
+You need two things: Blood, and a browser. This version was written with Blood 0.0.23. Blood is young and changes quickly, so another version may need small changes. Its [own page](https://github.com/anomalyco/blood) says how to install it.
 
 Make a project and add Concur to it:
 
@@ -702,7 +702,7 @@ New here are `watch`, `get` and `update` for wires, `add_keyed` and `memo` for l
 
 ### Limits
 
-Some of these come from Blood 0.0.22 and may go away.
+Some of these come from Blood 0.0.23 and may go away.
 
 - **Widgets must take [the same steps](#the-same-steps)** as long as the steps return the same things.
 - **Loops start their widgets over** with each round, as described [above](#when-a-part-finishes).
