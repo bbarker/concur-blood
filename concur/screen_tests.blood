@@ -265,6 +265,73 @@ test "fixed elements are in front of the page" {
 2 └─────end"
 }
 
+fn picture(mut d: Node<()>, src: str, alt: str, style: str) { d.img { d => d.src(src); d.alt(alt); d.style(style) } }
+
+/// Where the pictures are, as `src x,y width×height`, and how many of their cells can be seen.
+fn where_shown(mut s: Screen) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in s.pictures() {
+        let seen: u64 = 0
+        for y in 0..s.height() { for x in 0..s.width() { if s.shows(p, x, y) { seen += 1 } } }
+        out.push("${p.src} ${p.x},${p.y} ${p.width}×${p.height}: $seen")
+    }
+    out
+}
+
+fn icons_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.div { d =>
+            d.text("a")
+            picture(mut d, "sword", "", "width: 2ch; height: 1em")
+            d.text("b ")
+            picture(mut d, "shield", "a shield", "width: 4; height: 1")
+            picture(mut d, "none", "a hat", "")
+        }
+        d.div { d =>
+            d.style("text-align: center")
+            d.canvas { d => d.id("map"); d.style("width: 6; height: 2") }
+        }
+        d.div { d =>
+            d.style("display: flex; gap: 1")
+            picture(mut d, "left", "L", "width: 3; height: 2")
+            d.div { d => d.text("between") }
+            picture(mut d, "right", "R", "width: 3; height: 1")
+        }
+        d.div { d => picture(mut d, "wide", "", "display: block; width: 50%; height: 1") }
+        d.text("end")
+    }
+}
+
+test "pictures with a size get cells of their own" {
+    let screen = Screen.open(icons_app, 20, 10)
+    assert screen.text() == "a  b a sh[a hat]\n\n\nL   between R\n\n\nend"
+    assert where_shown(mut screen) == ["sword 1,0 2×1: 2", "shield 5,0 4×1: 4", " 7,1 6×2: 12", "left 0,3 3×2: 6", "right 12,3 3×1: 3", "wide 0,5 10×1: 10"]
+    let map = screen.pictures()[2].clone()
+    assert map.id == "map" && map.alt == "" && screen.shows(map, 7, 1) && !screen.shows(map, 6, 1) && !screen.shows(map, 7, 3)
+}
+
+fn gallery_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.div { d => d.text("top") }
+        d.div { d => picture(mut d, "tall", "", "width: 4; height: 4") }
+        for i in 0..6i64 { d.div { d => d.int(i) } }
+        d.div { d =>
+            d.style("position: fixed; bottom: 0; right: 0; left: 0; text-align: right")
+            d.text("menu ")
+            picture(mut d, "badge", "", "width: 2; height: 1")
+        }
+    }
+}
+
+test "pictures scroll with the page, and what is in front of them hides them" {
+    let screen = Screen.open(gallery_app, 10, 4)
+    assert where_shown(mut screen) == ["tall 0,1 4×4: 8", "badge 8,3 2×1: 2"]
+    screen.scroll(3)
+    assert where_shown(mut screen) == ["tall 0,-2 4×4: 8", "badge 8,3 2×1: 2"]
+    screen.scroll(100)
+    assert where_shown(mut screen) == ["badge 8,3 2×1: 2"]
+}
+
 fn long_menu(mut ui: Ui) -> Option<()> {
     ui.div { d =>
         d.style("position: fixed; inset: 1 0; margin: auto")

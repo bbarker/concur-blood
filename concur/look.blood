@@ -9,6 +9,9 @@
 /// `gap`, `flex` and `list-style` are understood, and the rest is passed over. A length in `ch`, or
 /// without a unit, counts cells. An `em` is one line or two columns, and so are 16 pixels.
 ///
+/// A picture is shown as what it is called, unless it has a `width` and a `height`: then it gets
+/// that many cells, and [[Screen.pictures]] says where they are.
+///
 /// `position: fixed` puts an element in front of the page, at the edges of the screen that `top`,
 /// `right`, `bottom`, `left` or `inset` name. With `margin: auto` it goes in the middle between
 /// two of them. If it is taller than the screen, it shows the part where the focus is.
@@ -215,6 +218,9 @@ fn Look.declare(mut l: Look, name: str, move value: str) {
         _ => {}
     }
 }
+
+/// Whether a picture that looks like this has cells of its own.
+fn Look.has_size(l: Look) -> bool { l.height > 0 && (l.width is .Cells(_) || l.width is .Percent(_)) }
 
 fn Look.set(mut l: Look, bit: u8, yes: bool) { l.paint.bits = if yes { l.paint.bits | bit } else { l.paint.bits & ~bit } }
 

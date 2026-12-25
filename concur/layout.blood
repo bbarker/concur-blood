@@ -47,7 +47,13 @@ struct Canvas {
     fronts: Vec<Front>
     /// The text cursor is in one of them.
     caret_in_front: bool
+    /// The pictures that have a size.
+    pictures: Vec<Place>
 }
+
+/// Where a picture is. In front of the page, the lines count from the top of the screen.
+@derive(Copy)
+struct Place { node: u64, x: u64, y: i64, wide: u64, tall: u64, front: bool = false }
 
 /// An element in front of the page. The lines count from the top of the screen.
 struct Front { x: u64, wide: u64, y: u64, tall: u64, cells: Vec<Cell> }
@@ -77,7 +83,7 @@ struct Pen {
 }
 
 fn Canvas.new() -> Canvas {
-    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], caret: .None, area_wide: 1, tall: 0, fixed: [], fronts: [], caret_in_front: false }
+    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], caret: .None, area_wide: 1, tall: 0, fixed: [], fronts: [], caret_in_front: false, pictures: [] }
 }
 
 fn Pen.new(x: u64, right: u64, y: u64, align: Align, dry: bool) -> Pen {
@@ -95,6 +101,7 @@ fn Canvas.lay(mut c: Canvas, ui: Ui, t: Tree, width: u64, height: u64, focus: u6
     c.fixed.clear()
     c.fronts.clear()
     c.caret_in_front = false
+    c.pictures.clear()
     let pen = Pen.new(0, width, 0, .Left, false)
     c.flow(ui, t, t.nodes[0].first, START, mut pen)
     pen.end_line(mut c)
@@ -129,6 +136,7 @@ fn Canvas.front(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, height: u
     let page = std.mem.replace(mut c.cells, [])
     let stops = c.stops.len()
     let caret = std.mem.replace(mut c.caret, .None)
+    let pictures = std.mem.replace(mut c.pictures, [])
     let (_, tall) = c.box_of(ui, t, node, tag, look, x, x + wide, 0, false)
     let edges_down = (look.top ?? 0) + (look.bottom ?? 0)
     let most = if height > edges_down { height - edges_down } else { 1 }
@@ -149,6 +157,8 @@ fn Canvas.front(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, height: u
         }
         .None => c.caret = caret,
     }
+    for p in c.pictures { pictures.push(Place { y: p.y - skip.to_i64() + y.to_i64(), front: true, ..p }) }
+    c.pictures = move pictures
     let cells: Vec<Cell> = []
     for at in skip * c.width..(skip + shown) * c.width { cells.push(if at < c.cells.len() { c.cells[at] } else { BLANK }) }
     c.cells = move page
@@ -235,6 +245,10 @@ fn Canvas.shift(mut c: Canvas, left: u64, right: u64, from: u64, to: u64, by: u6
         }
     }
     if c.caret is .Some(at) { if at.1 >= from && at.1 < to && at.0 >= left && at.0 < right { c.caret = .Some((at.0 + by, at.1)) } }
+    for i in 0..c.pictures.len() {
+        let p = c.pictures[i]
+        if p.y >= from.to_i64() && p.y < to.to_i64() && p.x >= left && p.x < right { c.pictures[i].x = p.x + by }
+    }
 }
 
 /// Makes room for something `wide`: writes the space before it, or goes to the next line.
@@ -334,18 +348,20 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
         c.stops.push((t.spot(node), pen.y))
         if c.focus == node && look.display != .Atom { look.paint.bits ^= REVERSE }
     }
+    let picture = stand_in(ui, t, node, tag)
+    let sized = picture.is_some() && look.has_size()
     if tag == "br" {
         pen.any = true
         pen.next_line(mut c)
-    } else if stand_in(ui, t, node, tag) is .Some(label) {
+    } else if !sized && picture is .Some(label) {
         // A picture: say what is on it.
         if !label.is_empty() { c.words("[$label]", look, node, mut pen) }
-    } else if look.display == .Inline {
+    } else if !sized && look.display == .Inline {
         c.flow(ui, t, t.nodes[node].first, look, mut pen)
-    } else if look.display == .Atom {
+    } else if look.display == .Atom || look.display == .Inline {
         let sample = c.box_of(ui, t, node, tag, look, 0, ENDLESS, 0, true)
         // Buttons and fields have a space around them, whatever is next to them.
-        if pen.begun && pen.space is .None { pen.space = .Some((up.paint, t.nodes[node].up)) }
+        if !sized && pen.begun && pen.space is .None { pen.space = .Some((up.paint, t.nodes[node].up)) }
         let wide = c.width_in(look, sample.0, pen.right - pen.left)
         pen.make_room(mut c, wide)
         let (_, end) = if pen.dry { (wide, pen.y + sample.1) } else { c.box_of(ui, t, node, tag, look, pen.x, pen.x + wide, pen.y, false) }
@@ -353,7 +369,7 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
         pen.x += wide
         pen.begun = true
         pen.any = true
-        pen.after_atom = true
+        pen.after_atom = !sized
     } else {
         pen.end_line(mut c)
         if pen.any { pen.y += if look.above > pen.below { look.above } else { pen.below } }
@@ -386,6 +402,9 @@ fn Canvas.width_in(c: Canvas, look: Look, wanted: u64, room: u64) -> u64 {
 fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
     if tag == "input" || tag == "button" || tag == "select" || tag == "textarea" || tag == "progress" || tag == "meter" {
         return c.control(ui, t, node, tag, look, x, right, y, dry)
+    }
+    if look.has_size() && stand_in(ui, t, node, tag) is .Some(label) {
+        return c.picture(node, label, look, x, right, y, dry)
     }
     let edge: u64 = if look.border { 1 } else { 0 }
     let marker: u64 = if look.display == .Item && look.marker { 2 } else { 0 }
@@ -424,6 +443,24 @@ fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look
         c.fill(x, right, y, end, look.paint, node)
     }
     (used - x + edge + look.pad_x, end)
+}
+
+/// Keeps cells free for a picture, and notes where they are. What it is called is on the first line,
+/// for a program that does not draw it.
+fn Canvas.picture(mut c: Canvas, node: u64, label: str, look: Look, x: u64, right: u64, y: u64, dry: bool) -> (u64, u64) {
+    let end = y + look.height
+    if dry { return (if look.width is .Cells(n) { n } else { label.str_width() }, end) }
+    let at: u64 = 0
+    let to = x
+    while at < label.len() && label.byte(at) != '\n' {
+        let one = label.cluster_in(at, label.len())
+        if to + one.width > right { break }
+        to = c.write(label[at..one.end], to, y, look.paint, node, false)
+        at = one.end
+    }
+    c.fill(x, right, y, end, look.paint, node)
+    c.pictures.push(Place { node, x, y: y.to_i64(), wide: right - x, tall: look.height })
+    (right - x, end)
 }
 
 /// What stands before an item of a list.
@@ -532,7 +569,7 @@ fn Canvas.piece(mut c: Canvas, ui: Ui, t: Tree, node: u64, move look: Look, x: u
         c.stops.push((t.spot(node), y))
         if c.focus == node && look.display != .Atom { look.paint.bits ^= REVERSE }
     }
-    if stand_in(ui, t, node, tag) is .Some(label) {
+    if !look.has_size() && stand_in(ui, t, node, tag) is .Some(label) {
         let pen = Pen.new(x, right, y, .Left, dry)
         c.words(label, look, node, mut pen)
         pen.end_line(mut c)
