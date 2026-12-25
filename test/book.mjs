@@ -64,6 +64,15 @@ const tests = {
   "tour-say_hello": async () => { await click("Say hello"); await is("Hello, sailor!"); },
   "tour-pad": async () => { await click("", { among: ".pad" }); assert.match(await text(), /^At \d+, \d+\.$/); },
   "tour-greeting": async () => { await click("Say namaste"); await is("Namaste, sailor!"); },
+  "tour-distribute": async () => {
+    await is("One drink: TeaCoffee Two drinks: TeaCoffee");
+    await click("Tea");
+    await is("One drink: One tea. Two drinks: TeaCoffee");
+    await click("Tea");
+    await is("One drink: One tea. Two drinks: One tea. Coffee");
+    await click("Coffee");
+    await is("One drink: One tea. Two drinks: One tea. One coffee.");
+  },
   "tour-field": async () => {
     await field("Ada");
     await is("“Ada”. Times focused: 1");
@@ -251,7 +260,7 @@ await attempt("silent console", () => assert.deepEqual(page.errors, []));
 const WIDTH = `document.documentElement.scrollWidth - document.documentElement.clientWidth`;
 await attempt("width on a desktop", async () => assert.equal(await page.eval(WIDTH), 0));
 const views = async (name) => {
-  for (const [part, what] of [["top", "h1"], ["tour", "#event-handling"], ["wires", "#keys"], ["interop", "#components-made-elsewhere"], ["table", "#what-things-are-called"], ["demos", "#a-part-of-a-wire"], ["guests", "#demo-wires-guests"], ["stars", "#demo-interop-stars"], ["fetch", "#demo-effects-fetch"]]) {
+  for (const [part, what] of [["top", "h1"], ["aside", "#aside-1"], ["bind", "#aside-2"], ["tour", "#event-handling"], ["monoid", "#aside-3"], ["applicative", "#aside-4"], ["wires", "#keys"], ["interop", "#components-made-elsewhere"], ["table", "#what-things-are-called"], ["demos", "#a-part-of-a-wire"], ["guests", "#demo-wires-guests"], ["stars", "#demo-interop-stars"], ["fetch", "#demo-effects-fetch"]]) {
     await page.eval(`document.querySelector("${what}").scrollIntoView({ behavior: "instant" })`);
     if (part === "top") await page.eval(`scrollTo({ top: 0, behavior: "instant" })`);
     await page.sleep(150);

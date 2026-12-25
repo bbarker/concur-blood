@@ -15,6 +15,19 @@ Concur keeps such a thing in one place. Its building block is the **widget**: a 
 
 With those two you can write a login form, a wizard or a whole application, and each of them is again a widget. A third way, [signals](#signals), is for parts of a page that always have a value.
 
+<!-- aside: A monad and a monoid -->
+
+If you know these two words from Haskell or PureScript, you know half of Concur already. If you don't, skip the boxes with this label. The rest of the book does without them.
+
+- **In time, widgets are a monad.** To finish with `a` is `pure a`. To go on with the result of another widget is `>>=`, which in Blood is a `?` after the widget. A few lines that end in `?` read like a `do` block.
+- **In space, widgets are a monoid.** To put two of them next to each other is `<>`, or `<|>` if you think of it as a choice. `mempty` is `ui.never()`, which shows nothing and never finishes.
+
+The second comes from the page itself. Pieces of a page can be put next to each other, and a piece can be empty, so they are a monoid. Widgets inherit that. In PureScript there is an instance that says so: `Monoid v => Monoid (Widget v a)`, where `v` is the page.
+
+Blood has no `do`, and its traits cannot describe a monad. So you will find no instances here, only functions that keep to the laws. Two more boxes look closer at [the monad](#return-types) and at [the monoid](#changing-the-page-on-events).
+
+<!-- end aside -->
+
 You need to know a little Blood: functions, `match`, `Option` and closures. You don't need to have seen Concur before. If you have, the chapter [Coming from another Concur](#coming-from-another-concur) lists what things are called here.
 
 ## Getting started
@@ -89,6 +102,24 @@ Another widget uses it with `?`. In Blood, `?` on an `Option` returns from the f
 <!-- code: tour.using -->
 <!-- demo: tour.numbers -->
 
+<!-- aside: `?` is bind -->
+
+In PureScript, `numbers` looks like this:
+
+```purescript
+numbers = do
+  n <- pickANumber
+  D.text ("You picked " <> show n <> ".")
+```
+
+So `n <- pickANumber` is `let n = pick_a_number(mut ui)?`, and `pure 7` is `.Some(7)`. For `f <$> widget`, write `.Some(f(widget(mut ui)?))`.
+
+On an `Option`, `?` is the bind of `Maybe`, and here it is still that. But `.None` means “not yet” and not “nothing”. The rest of the monad is in the `Ui`. It goes through all the steps, as the state does in `State`, and remembers what the finished ones returned. [How it runs](#how-it-runs) has more about that.
+
+The laws are of use when you tidy up. Because `>>=` is associative, you can make any few steps in a row a widget of their own, and the page stays the same.
+
+<!-- end aside -->
+
 Some widgets never finish. Text is one: there is nothing about it to wait for. Such a widget fits wherever a result is wanted, whatever its type, because the result never comes. You can write that down:
 
 <!-- code: tour.never -->
@@ -152,6 +183,21 @@ That is all there is to changing the page. You don't hide the buttons and show t
 
 Both handlers must give the same type, here a `str`. When different things can happen, make an `enum` of them.
 
+<!-- aside: Elements are a monoid -->
+
+`ui.orr` is `<>` for any number of widgets, like `mconcat`. Other elements are the same with a tag around them. The laws hold for what is on the page and for the result, and the tests of this book check them:
+
+- **`ui.never()` adds nothing.** Next to another widget it makes no difference. An `orr` with nothing in it is `never`, so a `for` over an empty list needs no special case.
+- **Grouping makes no difference.** An `orr` in an `orr` is one long `orr`. You can move some of the widgets to a function of their own, and nobody will notice.
+- **Order does.** It is the order on the page. If two widgets finish at once, the first one wins.
+
+There is one law that you might expect and that does *not* hold: `(a <|> b) >>= f` is something else than `(a >>= f) <|> (b >>= f)`. That is worth knowing, because you choose between the two all the time. A step after the element takes the place of everything in it. A step inside of it takes only its own place, and the neighbours stay:
+
+<!-- code: tour.distribute -->
+<!-- demo: tour.distribute -->
+
+<!-- end aside -->
+
 ### Handling several events
 
 An element can have more than one handler. This field says what happened to it:
@@ -192,6 +238,12 @@ In an element the first to finish wins. Sometimes you want to wait for all of th
 <!-- demo: tour.full_name -->
 
 `ui.both` does the same for two widgets of different types.
+
+<!-- aside: The other applicative -->
+
+`all` is a `traverse`, and `both` is `(,) <$> a <*> b`, but not with the applicative that comes with the monad. That one would ask for the last name only after the first. This one shows everything together and waits until all of it has finished, as `Concurrently` does for `IO`.
+
+<!-- end aside -->
 
 There are a few more loops. `loop_state` can end: its body says `.Next(state)` or `.Done(result)`. `retry_until` shows a widget again until its result will do.
 
@@ -670,13 +722,13 @@ This table is for those who know [Concur for PureScript](https://github.com/pure
 | `Widget HTML a` | `fn(mut ui: concur.Ui) -> Option<A>` |
 | `do`, `<-` | `?` and `let` |
 | `pure a` | `.Some(a)` |
-| `orr`, `<\|>` | an element, or `ui.orr { d => … }` for none |
+| `orr`, `<\|>`, `<>` | an element, or `ui.orr { d => … }` for none |
 | `andd` | `ui.all(items) { ui, item => … }`, and `ui.both` for two types |
 | `forever` | `ui.forever(state) { ui, state => … }`, which also passes a state on |
 | `loopState` | `ui.loop_state(state) { ui, state => … }` with `.Next` and `.Done` |
 | `tea` | `ui.tea(model, view, update)` |
 | `retryUntil`, `retryUntilLoop` | `ui.retry_until`, `ui.retry_until_loop` |
-| `empty` | `ui.never()` |
+| `empty`, `mempty` | `ui.never()` |
 | `x <$ button [onClick] […]` | `d.button("…") { x }`, or `d.button_with { d => … }` with a body |
 | `textInputEnter`, `textInputWithButton` | `ui.text_field`, `ui.text_field_with_button` |
 | `liftEffect`, `liftAff` | `ui.call` and `ui.tell`, with [effects on the page](#effects-of-your-own) |

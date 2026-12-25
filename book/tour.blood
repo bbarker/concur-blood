@@ -157,6 +157,205 @@ test "the first to finish wins" {
     assert page.text() == "Namaste, sailor!"
 }
 
+// region: distribute
+fn served(mut ui: concur.Ui, drink: str) -> Option<()> { ui.text("One $drink. ") }
+
+/// `(tea <|> coffee) >>= served`
+fn one_drink(mut ui: concur.Ui) -> Option<()> {
+    let drink = ui.div { d =>
+        d.button("Tea") { "tea" }
+        d.button("Coffee") { "coffee" }
+    }?
+    served(mut ui, drink)
+}
+
+/// `(tea >>= served) <|> (coffee >>= served)`
+fn two_drinks(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.add { ui =>
+            ui.button("Tea")?
+            served(mut ui, "tea")
+        }
+        d.add { ui =>
+            ui.button("Coffee")?
+            served(mut ui, "coffee")
+        }
+    }
+}
+// end
+
+pub fn distribute_demo(mut ui: concur.Ui) -> Option<()> {
+    ui.div { d =>
+        d.p { d => d.text("One drink:") }
+        d.add(one_drink)
+        d.p { d => d.text("Two drinks:") }
+        d.add(two_drinks)
+    }
+}
+
+test "a step after an element replaces all of it, and a step inside only its own part" {
+    let page = concur.Page.open(one_drink)
+    page.click("Tea")
+    assert page.html() == "One tea. "
+    let page = concur.Page.open(two_drinks)
+    page.click("Tea")
+    assert page.html() == "<div>One tea. <button>Coffee</button></div>"
+    page.click("Coffee")
+    assert page.html() == "<div>One tea. One coffee. </div>"
+}
+
+// ---- The laws that the notes for functional programmers speak of -----------------------------
+
+fn shown(mut ui: concur.Ui, n: i64) -> Option<()> { ui.text("Got $n.") }
+
+fn choice(mut ui: concur.Ui, name: str, n: i64) -> Option<i64> { ui.orr { d => d.button(name) { n } } }
+
+/// Clicks the same buttons in two widgets, and says whether they look the same all the way.
+fn alike(one: fn(mut concur.Ui) -> Option<()>, other: fn(mut concur.Ui) -> Option<()>, clicks: [str]) -> bool {
+    let a = concur.Page.open(one)
+    let b = concur.Page.open(other)
+    let same = a.html() == b.html()
+    for what in clicks {
+        a.click(what)
+        b.click(what)
+        same = same && a.html() == b.html()
+    }
+    same && a.html().contains("Got ")
+}
+
+fn just_seven(mut ui: concur.Ui) -> Option<()> { shown(mut ui, 7) }
+
+fn pure_then_shown(mut ui: concur.Ui) -> Option<()> {
+    let seven: Option<i64> = .Some(7)
+    let n = seven?
+    shown(mut ui, n)
+}
+
+fn a_then_b(mut ui: concur.Ui) -> Option<i64> {
+    let n = choice(mut ui, "A", 1)?
+    choice(mut ui, "B", n + 1)
+}
+
+fn a_then_pure(mut ui: concur.Ui) -> Option<i64> {
+    let n = a_then_b(mut ui)?
+    .Some(n)
+}
+
+fn steps_in_a_row(mut ui: concur.Ui) -> Option<()> {
+    let n = choice(mut ui, "A", 1)?
+    let m = choice(mut ui, "B", n + 1)?
+    shown(mut ui, m)
+}
+
+fn first_two_together(mut ui: concur.Ui) -> Option<()> {
+    let m = a_then_b(mut ui)?
+    shown(mut ui, m)
+}
+
+fn b_then_shown(mut ui: concur.Ui, n: i64) -> Option<()> {
+    let m = choice(mut ui, "B", n + 1)?
+    shown(mut ui, m)
+}
+
+fn last_two_together(mut ui: concur.Ui) -> Option<()> {
+    let n = choice(mut ui, "A", 1)?
+    b_then_shown(mut ui, n)
+}
+
+fn with_pure_at_the_end(mut ui: concur.Ui) -> Option<()> {
+    let m = a_then_pure(mut ui)?
+    shown(mut ui, m)
+}
+
+test "widgets in time keep the monad laws" {
+    assert alike(pure_then_shown, just_seven, [])
+    assert alike(with_pure_at_the_end, first_two_together, ["A", "B"])
+    assert alike(first_two_together, steps_in_a_row, ["A", "B"])
+    assert alike(last_two_together, steps_in_a_row, ["A", "B"])
+}
+
+fn a_or_b(mut ui: concur.Ui) -> Option<i64> {
+    ui.orr { d =>
+        d.add { ui => choice(mut ui, "A", 1) }
+        d.add { ui => choice(mut ui, "B", 2) }
+    }
+}
+
+fn b_or_c(mut ui: concur.Ui) -> Option<i64> {
+    ui.orr { d =>
+        d.add { ui => choice(mut ui, "B", 2) }
+        d.add { ui => choice(mut ui, "C", 3) }
+    }
+}
+
+fn flat(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.orr { d =>
+        d.add { ui => choice(mut ui, "A", 1) }
+        d.add { ui => choice(mut ui, "B", 2) }
+        d.add { ui => choice(mut ui, "C", 3) }
+    }?
+    shown(mut ui, n)
+}
+
+fn grouped_left(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.orr { d =>
+        d.add(a_or_b)
+        d.add { ui => choice(mut ui, "C", 3) }
+    }?
+    shown(mut ui, n)
+}
+
+fn grouped_right(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.orr { d =>
+        d.add { ui => choice(mut ui, "A", 1) }
+        d.add(b_or_c)
+    }?
+    shown(mut ui, n)
+}
+
+fn alone(mut ui: concur.Ui) -> Option<()> {
+    let n = a_or_b(mut ui)?
+    shown(mut ui, n)
+}
+
+fn never_first(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.orr { d =>
+        d.add { ui => ui.never() }
+        d.add(a_or_b)
+    }?
+    shown(mut ui, n)
+}
+
+fn never_last(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.orr { d =>
+        d.add(a_or_b)
+        d.add { ui => ui.never() }
+    }?
+    shown(mut ui, n)
+}
+
+fn both_at_once(mut ui: concur.Ui) -> Option<()> {
+    let n = ui.orr { d =>
+        d.add { _ => .Some(1i64) }
+        d.add { _ => .Some(2) }
+    }?
+    shown(mut ui, n)
+}
+
+test "widgets in space keep the monoid laws" {
+    for one in ["A", "B", "C"] {
+        assert alike(grouped_left, flat, [one.clone()])
+        assert alike(grouped_right, flat, [one.clone()])
+    }
+    for one in ["A", "B"] {
+        assert alike(never_first, alone, [one.clone()])
+        assert alike(never_last, alone, [one.clone()])
+    }
+    // The order is the order on the page, and settles a tie.
+    assert concur.Page.open(both_at_once).text() == "Got 1."
+    assert concur.Page.open({ ui => ui.never() }).html() == ""
+}
+
 // region: field
 enum Action { Typed(str), Focused }
 

@@ -6,12 +6,13 @@
 //
 //     node tools/build-book.mjs [output]
 //
-// Markdown, or as much of it as the book uses, and four notes of its own, each on a line by itself:
+// Markdown, or as much of it as the book uses, and five notes of its own, each on a line by itself:
 //
 //     <!-- code: tour.sailor -->       the region `sailor` of book/tour.blood
 //     <!-- code: book.js mount -->     the region `mount` of web/site/book.js
 //     <!-- file: starter/hello.blood --> a whole file
 //     <!-- demo: tour.hello -->        a place where book.tour.hello_demo runs
+//     <!-- aside: Title -->            a box for functional programmers, up to <!-- end aside -->
 //
 // A region goes from `// region: name` to `// end`. {{REPO_URL}} in the text becomes the variable
 // REPO_URL. Whatever cannot be found stops the build.
@@ -68,6 +69,7 @@ function demo(name) {
 // ---- Markdown --------------------------------------------------------------------------------
 
 const headings = [];
+let asides = 0;
 
 function heading(depth, text) {
   const given = text.match(/^(.*?)\s*\{#([\w-]+)\}$/);
@@ -93,6 +95,11 @@ function inline(text) {
     .replace(/\u0000(\d+)\u0000/g, (_, n) => kept[n]);
 }
 
+function aside(title, text) {
+  const id = `aside-${++asides}`;
+  return `<aside class="aside" aria-labelledby="${id}"><p class="aside-title" id="${id}"><span>For functional programmers</span> <strong>${inline(title)}</strong></p>\n${render(text)}</aside>`;
+}
+
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, "|")));
 
 function render(text) {
@@ -110,6 +117,11 @@ function render(text) {
       while (i < lines.length && lines[i] !== "```") i++;
       if (i === lines.length) throw new Error(`the code block at line ${from} has no end`);
       out.push(block(lines.slice(from, i++).join("\n"), m[1] || "text"));
+    } else if ((m = line.match(/^<!-- aside: (.+?) -->$/))) {
+      const from = ++i;
+      while (i < lines.length && lines[i] !== "<!-- end aside -->") i++;
+      if (i === lines.length) throw new Error(`the aside at line ${from} has no end`);
+      out.push(aside(m[1], lines.slice(from, i++).join("\n")));
     } else if (line.startsWith("<!--")) {
       if ((m = line.match(/^<!-- code: (.+?) -->$/))) out.push(code(m[1]));
       else if ((m = line.match(/^<!-- demo: (\S+) -->$/))) out.push(demo(m[1]));
