@@ -777,6 +777,54 @@ pub fn Screen.cell(mut s: Screen, x: u64, y: u64) -> Option<Cell> {
     .Some(cell)
 }
 
+/// A picture that has a size: an `img`, a `canvas`, an SVG or the like, with a `width` and a `height`
+/// in its style. All of it counts, also what is not on the screen: `y` is below zero when the page
+/// was scrolled past the top of it.
+pub struct Picture {
+    pub src: str
+    pub alt: str
+    pub id: str
+    pub x: u64
+    pub y: i64
+    pub width: u64
+    pub height: u64
+    priv node: u64
+}
+
+/// The pictures that can be seen, those in front of the page last. A program that can draw pictures
+/// draws them where these are, over the cells that [[Screen.shows]] gives to each. The others show
+/// what the picture is called there.
+pub fn Screen.pictures(mut s: Screen) -> Vec<Picture> {
+    s.lay()
+    let out: Vec<Picture> = []
+    for i in 0..s.canvas.pictures.len() {
+        let p = s.canvas.pictures[i]
+        let picture = Picture {
+            src: s.word_of(p.node, "src"), alt: s.word_of(p.node, "alt"), id: s.word_of(p.node, "id"),
+            x: p.x, y: if p.front { p.y } else { p.y - s.top.to_i64() }, width: p.wide, height: p.tall, node: p.node,
+        }
+        if s.sees(picture) { out.push(move picture) }
+    }
+    out
+}
+
+fn Screen.word_of(s: Screen, node: u64, name: str) -> str { s.tree.attr(s.ui, node, name) ?? "" }
+
+fn Screen.sees(mut s: Screen, picture: Picture) -> bool {
+    for row in 0..picture.height {
+        let y = picture.y + row.to_i64()
+        if y < 0 { continue }
+        for x in picture.x..picture.x + picture.width { if s.shows(picture, x, y.to_u64()) { return true } }
+    }
+    false
+}
+
+/// Whether a cell of the screen shows a part of this picture, and not something in front of it. Ask
+/// this before the page changes.
+pub fn Screen.shows(mut s: Screen, picture: Picture, x: u64, y: u64) -> bool {
+    y < s.height && picture.node != NOWHERE && s.node_at(x, y) == picture.node
+}
+
 pub fn Screen.width(s: Screen) -> u64 { s.width }
 pub fn Screen.height(s: Screen) -> u64 { s.height }
 

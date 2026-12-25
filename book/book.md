@@ -601,6 +601,8 @@ concur.terminal.Options { name: "todos", css: ".done { opacity: 0.5 } .board { w
 
 Pictures and SVG cannot be shown. Their `alt` or `aria-label` is shown instead, which is one more reason to write it.
 
+A program that draws the cells itself, such as a game that uses `concur.Screen` for its menus, can show them. Give the picture a size in cells, for example with `d.style("width: 4ch; height: 2em")`. The page then keeps that much room for it, and `screen.pictures()` lists the pictures on the screen, with their `src`, `alt` and `id`, their place and their size. `screen.shows(picture, x, y)` tells whether a cell belongs to the picture, and not to a menu in front of it.
+
 ### Something behind the page
 
 A game, a clock or a picture needs more than a page: it changes by itself, many times a second. `run_with` takes a value of your own beside the widget. It is told how much time has passed, and draws behind the page, cell by cell:
