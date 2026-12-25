@@ -79,3 +79,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## The Concur documentation
 
 The book follows the outline of the [Concur documentation](https://github.com/ajnsit/concur-documentation) by Anupam Jain. That repository has no licence, so the book's text and code were written anew.
+
+## Open Mono
+
+The site is set in [Open Mono](https://github.com/anomalyco/blood), the typeface of Blood's own site, by Anomaly after Iosevka by Renzhi Li. The files in `web/site/fonts` are unchanged and under the [SIL Open Font License 1.1](web/site/fonts/OpenMono-OFL.txt).

@@ -2,50 +2,65 @@
    License, v. 2.0. If a copy of the MPL was not distributed with this
    file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+/* The look of blood-lang.org: black, one red, and its typeface. */
+@font-face { font-family: "Open Mono"; src: url(fonts/openmono-kinky-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Open Mono"; src: url(fonts/openmono-kinky-400i.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Open Mono"; src: url(fonts/openmono-brand-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Open Mono Cond"; src: url(fonts/openmono-cond-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
 :root {
-  color-scheme: light dark;
-  --paper: #fbfaf8; --ink: #22201e; --soft: #6a645d; --line: #e0dbd3; --panel: #ffffff; --code: #f4f1ec;
-  --accent: #a81e2a; --comment: #7a7268; --string: #1f6f50; --keyword: #a81e2a; --number: #8a5200; --type: #2f5597;
+  color-scheme: dark light;
+  --mono: "Open Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --heading: "Open Mono Cond", var(--mono);
+  --paper: #0a0a0a; --ink: #e6e6e6; --strong: #ffffff; --soft: #a2a2a2; --line: #2e2e2e; --panel: #101010; --code: #171614;
+  --red: #dc1f3a; --stamp: #e8324c; --accent: #ff4258;
+  --comment: #8a8a8a; --string: #d1bc8c; --keyword: #ff4258; --number: #d1bc8c; --type: #a8a195;
 }
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    --paper: #191716; --ink: #ebe6df; --soft: #a49c92; --line: #3a3633; --panel: #211f1d; --code: #262321;
-    --accent: #ff8a8f; --comment: #9a9186; --string: #8fd0ae; --keyword: #ff9a9e; --number: #e8b872; --type: #9dbdf0;
+    --paper: #fafafa; --ink: #1c1c1c; --strong: #000000; --soft: #5c5c5c; --line: #d8d8d8; --panel: #ffffff; --code: #f0efed;
+    --accent: #c4142e;
+    --comment: #6a6a6a; --string: #75591a; --keyword: #c4142e; --number: #75591a; --type: #655e52;
   }
 }
+::selection { background: var(--stamp); color: #0a0a0a; }
 * { box-sizing: border-box; }
 html { scroll-padding-top: 4rem; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 ui-serif, Charter, Georgia, serif; }
-a { color: var(--accent); text-underline-offset: 2px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.7 var(--mono); }
+a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-h1, h2, h3, h4, nav, button, .stage, .lead + nav, summary, table { font-family: ui-sans-serif, system-ui, sans-serif; }
+h1, h2, h3, h4, strong { color: var(--strong); }
 h1 { font-size: 2.2rem; line-height: 1.15; margin: 2.5rem 0 1rem; text-wrap: balance; }
 h2 { font-size: 1.45rem; line-height: 1.25; margin: 2.5rem 0 .5rem; }
-h3 { font-size: 1.12rem; margin: 1.8rem 0 .4rem; }
-code, pre { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: .86em; }
-:not(pre) > code { background: var(--code); padding: .1em .3em; border-radius: 4px; }
-pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1rem; overflow-x: auto; line-height: 1.5; tab-size: 4; }
+h3 { font-size: 1.08rem; margin: 1.8rem 0 .4rem; }
+:is(h1, h2):not(.stage *) { font-family: var(--heading); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+:is(h1, h2) code { text-transform: none; }
+button, input, textarea, select { font-family: var(--mono); }
+code, pre { font-family: var(--mono); font-size: .94em; }
+:not(pre) > code { background: var(--code); padding: .1em .3em; }
+pre { background: var(--code); padding: .9rem 1.2rem; overflow-x: auto; line-height: 1.6; tab-size: 4; }
+pre code { font-size: 1em; }
 .comment { color: var(--comment); } .string { color: var(--string); } .keyword { color: var(--keyword); } .number { color: var(--number); } .type { color: var(--type); }
 
 .top { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; align-items: baseline; padding: .7rem max(1rem, calc(50vw - 36rem)); background: var(--paper); border-bottom: 1px solid var(--line); }
-.brand { font: 700 1.05rem ui-sans-serif, system-ui, sans-serif; color: var(--ink); text-decoration: none; }
-.brand span { color: var(--accent); }
-.top nav { display: flex; gap: 1.1rem; font-size: .95rem; }
-.top nav a { color: var(--soft); text-decoration: none; }
-.top nav a:hover, .top nav a[aria-current] { color: var(--ink); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
+.brand { font: 500 1.25rem var(--heading); letter-spacing: .04em; text-transform: uppercase; color: var(--strong); text-decoration: none; }
+.brand span { background: var(--stamp); color: #0a0a0a; padding: .05em .35em; border-radius: 2px; }
+.top nav { display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; font-size: .9rem; letter-spacing: .04em; text-transform: uppercase; }
+.top nav a { color: var(--soft); text-decoration: none; border-bottom: 1px solid var(--soft); }
+.top nav a:hover { color: var(--strong); }
+.top nav a[aria-current] { color: var(--strong); border-bottom: 3px solid var(--red); }
 main { max-width: 46rem; margin: 0 auto; padding: 0 1rem 5rem; }
-.lead { font-size: 1.15rem; color: var(--soft); }
+.lead { font-size: 1.05rem; color: var(--soft); }
 .index { display: flex; flex-wrap: wrap; gap: .35rem .9rem; font-size: .92rem; margin: 1.5rem 0; }
 .problem { border-left: 4px solid var(--accent); padding: .5rem 1rem; background: var(--code); }
 
 .demo { border-top: 1px solid var(--line); margin-top: 2.5rem; }
 .demo h2 { margin-top: 1.5rem; }
 .demo > p { margin: .2rem 0 .8rem; color: var(--soft); }
-.stage { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; font-size: .95rem; line-height: 1.5; overflow: auto; max-height: 34rem; }
-.stage button { font: inherit; font-size: .92em; padding: .25em .7em; margin: .1em .25em .1em 0; border: 1px solid var(--line); border-radius: 6px; background: var(--code); color: var(--ink); cursor: pointer; }
-.stage button:hover { border-color: var(--soft); }
-.stage input:not([type=checkbox]), .stage textarea { font: inherit; padding: .3em .5em; border: 1px solid var(--soft); border-radius: 6px; background: var(--paper); color: var(--ink); max-width: 100%; }
+.stage { background: var(--panel); border: 1px solid var(--line); padding: 1rem; font-size: .95rem; line-height: 1.5; overflow: auto; max-height: 34rem; }
+.stage button { font: inherit; font-size: .92em; padding: .25em .7em; margin: .1em .25em .1em 0; border: 1px solid var(--soft); background: var(--code); color: var(--ink); cursor: pointer; }
+.stage button:hover { border-color: var(--accent); }
+.stage input:not([type=checkbox]), .stage textarea { font: inherit; padding: .3em .5em; border: 1px solid var(--soft); background: var(--paper); color: var(--ink); max-width: 100%; }
 .stage h1 { font-size: 1.4rem; margin: .2rem 0 .5rem; } .stage h4, .stage h5 { font-size: 1rem; margin: .5rem 0; } .stage p { margin: .4rem 0; }
 .stage table { border-collapse: collapse; } .stage td { padding: .15rem .5rem .15rem 0; vertical-align: top; }
 .stage ul { padding-left: 1.3rem; }
@@ -53,20 +68,20 @@ main { max-width: 46rem; margin: 0 auto; padding: 0 1rem 5rem; }
 .stage [style*="color: red"] { color: var(--accent) !important; }
 details { margin: .6rem 0; } summary { cursor: pointer; color: var(--soft); font-size: .92rem; width: fit-content; }
 details pre { max-height: 32rem; } .upstream { font-size: .9rem; color: var(--soft); }
-.component { border: 1px dashed var(--soft); border-radius: 8px; padding: .3rem 1rem 1rem; }
+.component { border: 1px dashed var(--soft); padding: .3rem 1rem 1rem; }
 
 /* Some examples bring a look of their own. */
 #keyboard table { border-spacing: 4px; border-collapse: separate; } #keyboard td { padding: 0; vertical-align: middle; }
-.board { width: fit-content; font: 14px/1.2 ui-monospace, monospace; white-space: pre; user-select: none; }
+.board { width: fit-content; font: 14px/1.2 var(--mono); white-space: pre; user-select: none; }
 .board > div { height: 1.2em; } .board span { display: inline-block; height: 100%; }
 .jumper { display: block; max-width: 100%; border-radius: 6px; }
-.drop { background: #0a0a0a; color: #e4e4e4; padding: 1rem; border-radius: 6px; font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+.drop { background: #0a0a0a; color: #e4e4e4; padding: 1rem; }
 .drop svg { display: block; width: 100%; max-width: 640px; margin: .6rem 0; shape-rendering: crispEdges; }
 .drop .stamps { white-space: pre; }
 .drop button { background: #dc1f3a; color: #0a0a0a; border: 0; border-radius: 2px; font-weight: 700; text-transform: uppercase; }
 .test-data { width: 100%; } .test-data tr.danger { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .test-data a { cursor: pointer; } .test-data .glyphicon-remove::before { content: "×"; color: var(--accent); font-size: 1.2em; }
-.todoapp { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; max-width: 32rem; margin: 0 auto; }
+.todoapp { background: var(--paper); border: 1px solid var(--line); max-width: 32rem; margin: 0 auto; }
 .todoapp h1 { text-align: center; font-weight: 300; font-size: 2.5rem; color: var(--accent); margin: .5rem 0 0; }
 .todoapp .new-todo, .todoapp .edit { width: 100%; font-size: 1.15rem !important; }
 .todoapp .header { padding: 0 1rem 1rem; }
@@ -86,7 +101,7 @@ details pre { max-height: 32rem; } .upstream { font-size: .9rem; color: var(--so
 .cells thead th { top: 0; z-index: 1; } .cells tbody th, .cells thead th:first-child { left: 0; min-width: 2.6rem; } .cells thead th:first-child { z-index: 2; }
 .cells td[tabindex] { outline: 2px solid var(--accent); outline-offset: -2px; scroll-margin: 2.5rem 1rem 1rem 3.5rem; }
 .cells td input { width: 9rem; padding: 0 .2rem !important; }
-.pocket { width: fit-content; } .pocket [role=status] { font: 1.6rem/1.5 ui-monospace, monospace; text-align: right; min-height: 1.5em; }
+.pocket { width: fit-content; } .pocket [role=status] { font: 1.6rem/1.5 var(--mono); text-align: right; min-height: 1.5em; }
 .pocket button { width: 100%; min-width: 3rem; } .pocket td { padding: 2px; }
 .sortable > div { padding-block: .1rem; } .sortable .handle { cursor: grab; touch-action: none; }
 .dragging { cursor: grabbing; user-select: none; } .dragging > div > * { pointer-events: none; }

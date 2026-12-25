@@ -7,12 +7,13 @@
 # With REPO_URL set, the pages link to the repository.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p build site/examples
+mkdir -p build site/examples site/fonts
 blood build demos --emit cdylib --target wasm32-unknown-unknown --opt 3 -o build/demos.wasm
 "${WASM_OPT:-wasm-opt}" --all-features -O4 build/demos.wasm -o site/demos.wasm
 cp web/concur.js web/site/*.{html,css,js,svg} site/
+cp web/site/fonts/* site/fonts/
 cp examples/*.blood site/examples/
-cat THIRD-PARTY.md <(printf '\n\n') LICENSE <(printf '\n\n') bench/leptos/LICENSE > site/licences.txt
+cat THIRD-PARTY.md <(printf '\n\n') LICENSE <(printf '\n\n') bench/leptos/LICENSE <(printf '\n\n') web/site/fonts/OpenMono-OFL.txt > site/licences.txt
 node tools/build-book.mjs
 node tools/build-benchmark.mjs
 if [ -n "${REPO_URL:-}" ]; then sed -i "s|<!--repo-->|<a href=\"$REPO_URL\">Source</a>|" site/*.html; fi

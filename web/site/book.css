@@ -4,17 +4,17 @@
 
 /* What the book adds to style.css. */
 .book { max-width: 72rem; margin: 0 auto; }
-.toc { font-size: .9rem; line-height: 1.4; }
+.toc { font-size: .84rem; line-height: 1.4; }
 .toc ul { list-style: none; margin: 0; padding: 0; }
 .toc ul ul { padding-left: .9rem; }
 .toc a { display: block; padding: .22rem 0; color: var(--soft); text-decoration: none; }
-.toc > details > ul > li > a { color: var(--ink); font-weight: 600; margin-top: .5rem; }
+.toc > details > ul > li > a { color: var(--ink); margin-top: .5rem; }
 .toc a:hover { text-decoration: underline; }
-.toc a[aria-current] { color: var(--accent); }
+.toc a[aria-current] { color: var(--strong); text-decoration: underline 2px var(--red); text-underline-offset: 4px; }
 .toc details { margin: 0; }
 
 .book h2 { font-size: 1.8rem; margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--line); text-wrap: balance; }
-.book h3 { font-size: 1.25rem; margin-top: 2.5rem; }
+.book h3 { font-size: 1.15rem; margin-top: 2.5rem; }
 .book h4 { margin: 1.8rem 0 .4rem; }
 .book .stage h4 { margin: .2rem 0 .5rem; }
 .book :not(pre) > code { overflow-wrap: anywhere; }
@@ -23,14 +23,14 @@
 @media (hover: none) { .anchor { opacity: .5; } }
 .note { border-left: 3px solid var(--accent); padding: .1rem 0 .1rem 1rem; }
 .live { margin: 1rem 0 1.8rem; }
-.live figcaption { font: 600 .82rem ui-sans-serif, system-ui, sans-serif; color: var(--soft); margin-bottom: .3rem; }
+.live figcaption { font-size: .82rem; color: var(--soft); margin-bottom: .3rem; }
 .live .stage { min-height: 3.6rem; max-height: 26rem; overflow-wrap: anywhere; }
 .live .stage pre { margin: 0; overflow-wrap: normal; }
 #demo-wires-guests li div { display: inline; }
-.stage .pad { padding: 1.6rem 1rem; border: 1px dashed var(--soft); border-radius: 6px; cursor: pointer; user-select: none; }
+.stage .pad { padding: 1.6rem 1rem; border: 1px dashed var(--soft); cursor: pointer; user-select: none; }
 .stage star-rating button { border: 0; background: none; color: var(--accent); font-size: 1.6rem; padding: 0 .1rem; margin: 0; min-width: 2rem; }
 .wide { overflow-x: auto; margin: 1.2rem 0; }
-.wide table { border-collapse: collapse; width: 100%; font-size: .9rem; line-height: 1.45; }
+.wide table { border-collapse: collapse; width: 100%; font-size: .85rem; line-height: 1.5; }
 .wide th { text-align: left; color: var(--soft); font-weight: 600; }
 .wide th, .wide td { border-bottom: 1px solid var(--line); padding: .45rem .8rem .45rem 0; vertical-align: top; }
 .wide td:first-child { min-width: 9rem; }
@@ -46,7 +46,7 @@
 @media (max-width: 30rem) { html { scroll-padding-top: 6rem; } }
 @media (max-width: 64rem) {
   .toc { max-width: 46rem; margin: 0 auto; padding: 1rem 1rem 0; }
-  .toc details { border: 1px solid var(--line); border-radius: 8px; padding: .6rem 1rem; background: var(--panel); }
+  .toc details { border: 1px solid var(--line); padding: .6rem 1rem; background: var(--panel); }
   .toc summary { width: auto; color: var(--ink); font-weight: 600; }
   .toc a { padding: .35rem 0; }
 }
