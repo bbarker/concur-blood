@@ -494,6 +494,22 @@ You pass your effects along when you start the app. This is how the demos in thi
 
 An effect is given a second argument, `{ signal, root, drawn }`. `signal` is an `AbortSignal` that tells it that nobody is waiting any more. `root` is the element that the app is in. `drawn` takes a function to call once the page shows the next view, because effects start before that. When you don't need an answer, use `ui.tell`, which carries on at once.
 
+An effect that needs more than a text can take and give values of your own types. `ui.call_json` sends anything that has `std.Json`, and reads the answer into the type you ask for:
+
+<!-- code: effects.typed-effect -->
+
+The page still gets and gives a text, which is JSON now:
+
+```js
+price: (json) => {
+  const { cents, currency } = JSON.parse(json);
+  const format = new Intl.NumberFormat("en", { style: "currency", currency });
+  return JSON.stringify(format.format(cents / 100));
+}
+```
+
+The two types come from the function around it here. Where nothing else says them, write them down: `ui.call_json<str, Price>("price", …)?`. If the answer has another shape, the widget gets `.Err`, which says where. `ui.tell_json` is the same for `ui.tell`. In a test, `page.answer_json` gives the answer.
+
 `mount` returns an object with an `unmount` method, which stops the app and clears its element. `app` is the number that your `app` function gets, so one file can hold many apps. The page takes the focus for a field with `autofocus`, unless you pass `autofocus: false`.
 
 ### Components made elsewhere

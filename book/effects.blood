@@ -115,6 +115,23 @@ fn fingerprint(mut ui: concur.Ui) -> Option<()> {
 }
 // end
 
+// region: typed-effect
+@derive(std.Json)
+struct Price { cents: u64, currency: str }
+
+/// How the browser writes a price for the reader, such as "€19.99".
+fn price_tag(mut ui: concur.Ui, cents: u64, currency: str) -> Option<Result<str, str>> {
+    ui.call_json("price", Price { cents, currency: currency.clone() })
+}
+// end
+
+test "a price is asked for as JSON" {
+    let page = concur.Page.open { ui => ui.text(price_tag(mut ui, 1999, "EUR")?.ok() ?? "?") }
+    assert page.waiting() == [r#"price {"cents":1999,"currency":"EUR"}"#]
+    page.answer_json("price", "€19.99")
+    assert page.text() == "€19.99"
+}
+
 pub fn fingerprint_demo(mut ui: concur.Ui) -> Option<()> { fingerprint(mut ui) }
 
 test "the page works out the digest" {

@@ -147,26 +147,61 @@ pub fn Ui.never<A: std.Clone + std.Storable>(mut ui: Ui) -> Option<A> { ui.orr {
 pub fn Ui.call(mut ui: Ui, name: str, arg: str) -> Option<Result<str, str>> {
     match move ui.before<Result<str, str>>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
     let from = ui.out.len()
+    let answer = ui.put_once(name) { => arg.clone() }
+    ui.after(from, move answer)
+}
+
+/// Asks the page for something, as [[Ui.call]] does, with values of your own types instead of
+/// text. The page's function gets `arg` as JSON, and what it answers has to be JSON for a `T`. If
+/// it is not, this finishes with `.Err`.
+///
+/// ```blood
+/// let price = ui.call_json<str, Price>("price", Price { cents: 1999, currency: "EUR" })?
+/// ```
+pub fn Ui.call_json<T: std.Json + std.Clone + std.Storable, A: std.Json>(mut ui: Ui, name: str, arg: A) -> Option<Result<T, str>> {
+    match move ui.before<Result<T, str>>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let text = ui.put_once(name) { => std.json.encode(arg) }
+    let answer: Option<Result<T, str>> = match move text {
+        .Some(.Ok(text)) => .Some(read_answer<T>(name, text)),
+        .Some(.Err(problem)) => .Some(.Err(problem)),
+        .None => .None,
+    }
+    ui.after(from, move answer)
+}
+
+fn read_answer<T: std.Json>(name: str, text: str) -> Result<T, str> {
+    try { .Ok(std.json.decode<T>(text)?) } catch { bad => .Err("The answer of `$name` does not fit: ${bad.format()}") }
+}
+
+/// Puts a question to the page if that has not been done, and gives the answer when it is there.
+fn Ui.put_once(mut ui: Ui, name: str, arg: () -> str) -> Option<Result<str, str>> {
     let scope = ui.scope
     let running = ui.scopes[scope].effect
     if running == 0 {
         let id = ui.next_effect
         ui.next_effect = id + 1
         ui.scopes[scope].effect = id
-        ui.calls.push(.Start { id, name: name.clone(), arg: arg.clone() })
+        ui.calls.push(.Start { id, name: name.clone(), arg: arg() })
     } else if running == ui.answered {
         ui.answered = 0
         ui.scopes[scope].effect = 0
-        let answer: Result<str, str> = std.mem.replace(mut ui.answer, .Ok(""))
-        return ui.after(from, .Some(move answer))
+        return .Some(std.mem.replace(mut ui.answer, .Ok("")))
     }
-    ui.after(from, .None)
+    .None
 }
 
 /// Asks the page to do something, once, and carries on at once.
 pub fn Ui.tell(mut ui: Ui, name: str, arg: str) -> Option<()> {
     match ui.before<()>() { .Finished(_) => return .Some(()), .Blocked => return .None, .Live => {} }
     ui.calls.push(.Tell { name: name.clone(), arg: arg.clone() })
+    ui.after(ui.out.len(), .Some(()))
+}
+
+/// Asks the page to do something, as [[Ui.tell]] does. The page's function gets `arg` as JSON.
+pub fn Ui.tell_json<A: std.Json>(mut ui: Ui, name: str, arg: A) -> Option<()> {
+    match ui.before<()>() { .Finished(_) => return .Some(()), .Blocked => return .None, .Live => {} }
+    ui.calls.push(.Tell { name: name.clone(), arg: std.json.encode(arg) })
     ui.after(ui.out.len(), .Some(()))
 }
 

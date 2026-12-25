@@ -180,6 +180,9 @@ pub fn Page.told(page: Page) -> Vec<str> {
 /// Answers the oldest running effect called `name`.
 pub fn Page.answer(mut page: Page, name: str, answer: str) { page.answer_with(name, .Ok(answer.clone())) }
 
+/// Answers the oldest running effect called `name` with a value as JSON, for [[Ui.call_json]].
+pub fn Page.answer_json<T: std.Json>(mut page: Page, name: str, answer: T) { page.answer_with(name, .Ok(std.json.encode(answer))) }
+
 /// Makes the oldest running effect called `name` fail.
 pub fn Page.fail_call(mut page: Page, name: str, problem: str) { page.answer_with(name, .Err(problem.clone())) }
 
