@@ -44,12 +44,15 @@ pub struct Ui {
     /// loop in a keyed widget goes back there and writes its element again.
     priv key: u64
     priv key_at: u64
-    /// The bytes of the elements that rows stand for, and the pass each was last used in. Slots
-    /// that are free have 0 there and are listed in `free_rows`.
+    /// The bytes of the elements that rows stand for, and the pass each was last used in. Every
+    /// slot is listed in `full_rows` or, when it has 0 for its pass, in `free_rows`.
     priv rows: Vec<std.bytes.Bytes>
     priv used: Vec<u64>
+    priv full_rows: Vec<u64>
     priv free_rows: Vec<u64>
     priv pass: u64
+    /// How many slots this pass has used.
+    priv in_use: u64
     /// The inside of a row is being written.
     priv in_row: bool
     /// Where the runs of rows start: in the frame on screen, and in the new one.
@@ -165,8 +168,8 @@ pub fn Ui.new() -> Ui {
 fn Ui.hollow() -> Ui {
     Ui {
         out: std.bytes.Bytes.new(), was: std.bytes.Bytes.new(), open: NOWHERE, hit: NOWHERE, hit_row: NOWHERE,
-        declined: false, key: 0, key_at: NOWHERE, rows: [], used: [], free_rows: [],
-        pass: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
+        declined: false, key: 0, key_at: NOWHERE, rows: [], used: [], full_rows: [], free_rows: [],
+        pass: 0, in_use: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
         run_in: NOWHERE, run_at: 0, scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
         calls: [], dirty: false, over: false, fired: 0, names: Map.new(), fresh_names: [], heard: [], index: Map.new(),
@@ -393,6 +396,7 @@ pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
         ui.runs.clear()
         ui.run_in = NOWHERE
         ui.pass += 1
+        ui.in_use = 0
         ui.in_row = false
         ui.scope = 0
         ui.scopes[0].restart()
@@ -479,14 +483,23 @@ pub fn Ui.deliver(mut ui: Ui, handlers: [Handler], move event: Event, app: (mut 
     false
 }
 
-/// Frees the rows that the last pass did not use.
+/// Frees the rows that the last pass did not use. Only slots with a row in them are looked at, so a
+/// long list that is gone costs nothing. The newest go first: new rows then get memory in the order
+/// they are read in.
 fn Ui.sweep_rows(mut ui: Ui) {
-    for i in 0..ui.used.len() {
-        if ui.used[i] == ui.pass || ui.used[i] == 0 { continue }
-        ui.used[i] = 0
+    let i = ui.full_rows.len()
+    while i > 0 && ui.full_rows.len() > ui.in_use {
+        i -= 1
+        let slot = ui.full_rows[i]
+        if ui.used[slot] == ui.pass { continue }
+        // The one that takes its place was looked at before.
+        let last = ui.full_rows.len() - 1
+        ui.full_rows[i] = ui.full_rows[last]
+        ui.full_rows.truncate(last)
+        ui.used[slot] = 0
         // Keep some of the buffers for new rows.
-        if ui.free_rows.len() < 256 { ui.rows[i].clear() } else { ui.rows[i] = std.bytes.Bytes.new() }
-        ui.free_rows.push(i)
+        if ui.free_rows.len() < 256 { ui.rows[slot].clear() } else { ui.rows[slot] = std.bytes.Bytes.new() }
+        ui.free_rows.push(slot)
     }
 }
 

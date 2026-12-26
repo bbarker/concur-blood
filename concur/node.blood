@@ -284,7 +284,7 @@ fn Node.stamped<A: std.Storable>(mut n: Node<A>, view_name: str, key: u64, sees:
     let wanted = n.ui.hit_row == at
     if old != NOWHERE && !wanted && row_stamp(n.ui.was, old) == stamp {
         n.ui.child()
-        n.ui.used[row_slot(n.ui.was, old)] = n.ui.pass
+        n.ui.use_slot(row_slot(n.ui.was, old))
         n.ui.out.push_bytes(n.ui.was.view_range(old, old + ROW_SIZE))
         return
     }
@@ -303,6 +303,14 @@ fn Node.stamped<A: std.Storable>(mut n: Node<A>, view_name: str, key: u64, sees:
     if n.won.is_none() { n.ui.keep_row(at, key, stamp) }
 }
 
+/// Notes that this pass shows the row in `slot`.
+@inline
+fn Ui.use_slot(mut ui: Ui, slot: u64) {
+    if ui.used[slot] == ui.pass { return }
+    ui.used[slot] = ui.pass
+    ui.in_use += 1
+}
+
 /// Moves the element at `at`, the last in the frame, to a slot, and leaves a row in its place. An
 /// element with state inside stays: it has to be walked through every time.
 fn Ui.keep_row(mut ui: Ui, at: u64, key: u64, stamp: u64) {
@@ -312,7 +320,8 @@ fn Ui.keep_row(mut ui: Ui, at: u64, key: u64, stamp: u64) {
         ui.rows.push(std.bytes.Bytes.with_capacity(ui.out.len() - at))
         ui.used.push(0)
     }
-    ui.used[slot] = ui.pass
+    ui.use_slot(slot)
+    ui.full_rows.push(slot)
     ui.rows[slot].push_bytes(ui.out.view_range(at, ui.out.len()))
     let tag = rec_name(ui.out, at)
     let flags = rec_flags(ui.out, at) & F_LIVE
