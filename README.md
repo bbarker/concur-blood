@@ -34,16 +34,16 @@ You don't need these words to use Concur. But if you know them from Haskell or P
 | --- | --- | --- |
 | What happens | one widget follows another, and can use its result | widgets are on the page together, and the first to finish decides |
 | What that is | a **monad** | a **monoid** |
-| Putting two together | `>>=` is a `?` after the widget | `<>`, or `<\|>`, is an element with both in it, or `ui.orr` for no element |
+| Putting two together | Haskell's `>>=` is a `?` after the widget | Haskell's `<>`, or `<\|>`, is an element with both in it, or `ui.orr` for no element |
 | What adds nothing | `pure a` is `.Some(a)` | `mempty` is `ui.never()`, which shows nothing and never finishes |
 
 Both are in the example above. The `?` after the first `div` hands its result to the rest of the function, as `<-` does in a `do` block. Inside of each `div`, the parts are put together with `<>`: the text never finishes, so the field or the button decides.
 
-Blood's traits cannot describe a monad, so these are functions and not instances. They do keep to the laws, and [tests](book/tour.blood) check that on the page. That is of use every day:
+Blood has no operators for this, and you can't add any. Its traits cannot describe a monad either. So these are functions and not instances, but they do keep to the laws, and [tests](book/tour.blood) check that on the page. That is of use every day:
 
 - **Both ways are associative.** Any few steps in a row, or any few neighbours, can become a function of their own, and the page stays the same.
 - **`never` adds nothing.** A list of widgets may be empty, without a special case.
-- **One law does not hold.** `(a <|> b) >>= f` is something else than `(a >>= f) <|> (b >>= f)`. A step after an element replaces everything in it. A step inside of it replaces only its own part, and the neighbours stay.
+- **One law does not hold.** A step after an element replaces everything in it. A step inside of it replaces only its own part, and the neighbours stay. In Haskell's notation, `(a <|> b) >>= f` is something else than `(a >>= f) <|> (b >>= f)`.
 
 The book has more on [the monad](https://bbarker.github.io/concur-blood/#return-types) and on [the monoid](https://bbarker.github.io/concur-blood/#changing-the-page-on-events), with a demo of that last point.
 

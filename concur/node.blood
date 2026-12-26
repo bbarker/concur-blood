@@ -167,7 +167,7 @@ fn Node.element<A: std.Storable>(mut n: Node<A>, tag: u64, body: (mut Node<A>) -
 
 /// Shows widgets side by side, with no element around them. The first to finish wins.
 ///
-/// This is Concur's `orr`, or `<|>`.
+/// Other Concurs call it `orr` too. In Haskell and PureScript there is also an operator for it.
 pub fn Ui.orr<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Node<A>) -> ()) -> Option<A> {
     ui.inside(NOWHERE, 0, body)
 }

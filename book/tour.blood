@@ -160,7 +160,7 @@ test "the first to finish wins" {
 // region: distribute
 fn served(mut ui: concur.Ui, drink: str) -> Option<()> { ui.text("One $drink. ") }
 
-/// `(tea <|> coffee) >>= served`
+/// The step comes after the element: one for both buttons.
 fn one_drink(mut ui: concur.Ui) -> Option<()> {
     let drink = ui.div { d =>
         d.button("Tea") { "tea" }
@@ -169,7 +169,7 @@ fn one_drink(mut ui: concur.Ui) -> Option<()> {
     served(mut ui, drink)
 }
 
-/// `(tea >>= served) <|> (coffee >>= served)`
+/// The step is inside of the element: one for each button.
 fn two_drinks(mut ui: concur.Ui) -> Option<()> {
     ui.div { d =>
         d.add { ui =>

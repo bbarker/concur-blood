@@ -24,7 +24,7 @@ If you know these two words from Haskell or PureScript, you know half of Concur 
 
 The second comes from the page itself. Pieces of a page can be put next to each other, and a piece can be empty, so they are a monoid. Widgets inherit that. In PureScript there is an instance that says so: `Monoid v => Monoid (Widget v a)`, where `v` is the page.
 
-Blood has no `do`, and its traits cannot describe a monad. So you will find no instances here, only functions that keep to the laws. Two more boxes look closer at [the monad](#return-types) and at [the monoid](#changing-the-page-on-events).
+The operators are how Haskell and PureScript write this. Blood has no operators for it, and you can't add any. (There is a `>>=`, but it shifts bits.) It has no `do` either, and its traits cannot describe a monad. There is a deeper reason, too: `a <|> b` *returns* a new widget that holds on to `a` and `b`, and in Blood a closure that holds on to something can't be returned. So a widget here draws on a `Ui` as it goes, and instead of instances there are functions that keep to the laws. Two more boxes look closer at [the monad](#return-types) and at [the monoid](#changing-the-page-on-events).
 
 <!-- end aside -->
 
@@ -116,7 +116,7 @@ So `n <- pickANumber` is `let n = pick_a_number(mut ui)?`, and `pure 7` is `.Som
 
 On an `Option`, `?` is the bind of `Maybe`, and here it is still that. But `.None` means “not yet” and not “nothing”. The rest of the monad is in the `Ui`. It goes through all the steps, as the state does in `State`, and remembers what the finished ones returned. [How it runs](#how-it-runs) has more about that.
 
-The laws are of use when you tidy up. Because `>>=` is associative, you can make any few steps in a row a widget of their own, and the page stays the same.
+The laws are of use when you tidy up. Because bind is associative, you can make any few steps in a row a widget of their own, and the page stays the same.
 
 <!-- end aside -->
 
@@ -191,10 +191,12 @@ Both handlers must give the same type, here a `str`. When different things can h
 - **Grouping makes no difference.** An `orr` in an `orr` is one long `orr`. You can move some of the widgets to a function of their own, and nobody will notice.
 - **Order does.** It is the order on the page. If two widgets finish at once, the first one wins.
 
-There is one law that you might expect and that does *not* hold: `(a <|> b) >>= f` is something else than `(a >>= f) <|> (b >>= f)`. That is worth knowing, because you choose between the two all the time. A step after the element takes the place of everything in it. A step inside of it takes only its own place, and the neighbours stay:
+There is one law that you might expect and that does *not* hold. It makes a difference whether a step comes after an element or inside of it. A step after the element takes the place of everything in it. A step inside of it takes only its own place, and the neighbours stay. You choose between the two all the time:
 
 <!-- code: tour.distribute -->
 <!-- demo: tour.distribute -->
+
+In Haskell's notation, `one_drink` is `(tea <|> coffee) >>= served`, and `two_drinks` is `(tea >>= served) <|> (coffee >>= served)`.
 
 <!-- end aside -->
 
