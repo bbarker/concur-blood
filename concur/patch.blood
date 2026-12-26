@@ -168,6 +168,13 @@ fn Patch.children(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], move o: u64,
         let ns = rec_size(new, n)
         if os == ns && old[o..o + os].eq(new[n..n + ns]) {
             same += 1
+            if rec_kind(old, o) == K_ROW {
+                // Most rows of a long list stay as they are, so look at the next ones all at once.
+                let equal = equal_records(old, o + os, oe, new, n + ns, ne)
+                same += equal.0
+                o += equal.1
+                n += equal.1
+            }
         } else if same_node(old, o, new, n) {
             p.skip(same)
             same = 0
@@ -189,6 +196,21 @@ fn Patch.children(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], move o: u64,
     }
 }
 
+/// How many records the two sides have in common from `o` and `n` on, and how many bytes those are.
+@inline(never)
+fn equal_records(old: [u8], o: u64, oe: u64, new: [u8], n: u64, ne: u64) -> (u64, u64) {
+    let until = o + std.bytes.common_prefix_len(old[o..oe], new[n..ne])
+    let count: u64 = 0
+    let at = o
+    while at < until {
+        let next = at + rec_size(old, at)
+        if next > until { break }
+        count += 1
+        at = next
+    }
+    (count, at - o)
+}
+
 /// The number of records in `b[at..end]`.
 fn count(b: [u8], move at: u64, end: u64) -> u64 {
     let n: u64 = 0
@@ -206,10 +228,15 @@ fn Patch.change(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], o: u64, new: [
         p.op(O_TEXT, units)
         return
     }
-    p.op(O_ENTER, 0)
     if rec_kind(new, n) == K_ROW {
-        p.fill(rows, rec_whole(rows, old, o), 0, rec_whole(rows, new, n), 0)
+        let was = rec_whole(rows, old, o)
+        let is_now = rec_whole(rows, new, n)
+        // A row that was made again is often the same, but for the slot it is in.
+        if was.eq(is_now) { return p.skip(1) }
+        p.op(O_ENTER, 0)
+        p.fill(rows, was, 0, is_now, 0)
     } else {
+        p.op(O_ENTER, 0)
         p.fill(rows, old, o, new, n)
     }
     p.leave()
@@ -323,31 +350,86 @@ fn alike(a: [u8], b: [u8]) -> bool {
 /// Handles children where the two sides stopped pairing up. Whatever pairs up again at the end is
 /// left for last; the middle is matched by key, or by place when nothing has one. `all` says that
 /// these are all the children there are.
+@inline(never)
 fn Patch.reorder(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], o: u64, oe: u64, new: [u8], n: u64, ne: u64, all: bool) {
+    // Rows have a fixed size, so for them the end is found without listing everything before it.
+    let tail = if only_rows(old, o, oe) && only_rows(new, n, ne) { rows_alike_at_end(old, o, oe, new, n, ne) } else { 0 }
     let olds: Vec<Kid> = []
     let news: Vec<Kid> = []
-    let keyed = collect(old, o, oe, mut olds)
-    keyed = collect(new, n, ne, mut news) && keyed
-    let ol = olds.len()
-    let nl = news.len()
-    let tail: u64 = 0
-    while tail < ol && tail < nl && same_node(old, olds[ol - tail - 1].at, new, news[nl - tail - 1].at) { tail += 1 }
-    ol -= tail
-    nl -= tail
-    if ol == 0 {
-        p.add(rows, new, n, end_of(news, nl, ne))
-    } else if nl == 0 {
-        p.op(O_DELETE, ol)
-    } else if keyed {
-        p.by_key(rows, old, olds, ol, new, news, nl, all && tail == 0)
-    } else {
-        p.by_place(rows, old, olds, ol, new, news, nl)
+    let keyed = collect(old, o, oe - tail * ROW_SIZE, mut olds)
+    keyed = collect(new, n, ne - tail * ROW_SIZE, mut news) && keyed
+    let om = oe - tail * ROW_SIZE
+    let nm = ne - tail * ROW_SIZE
+    while !olds.is_empty() && !news.is_empty() && same_node(old, olds[olds.len() - 1].at, new, news[news.len() - 1].at) {
+        om = olds[olds.len() - 1].at
+        nm = news[news.len() - 1].at
+        olds.truncate(olds.len() - 1)
+        news.truncate(news.len() - 1)
+        tail += 1
     }
-    p.children(rows, old, end_of(olds, ol, oe), oe, new, end_of(news, nl, ne), ne)
+    if olds.is_empty() {
+        p.add(rows, new, n, nm)
+    } else if news.is_empty() {
+        p.op(O_DELETE, olds.len())
+    } else if !keyed {
+        p.by_place(rows, old, olds, new, news)
+    } else if swapped(old, olds, om, new, news, nm) {
+        p.swap(rows, old, olds, new, news, tail)
+    } else {
+        p.by_key(rows, old, olds, new, news, tail, all)
+    }
+    p.children(rows, old, om, oe, new, nm, ne)
 }
 
-/// Where the first of `kids` is, `at` of them being gone; `end` when none is left.
-fn end_of(kids: Vec<Kid>, at: u64, end: u64) -> u64 { if at < kids.len() { kids[at].at } else { end } }
+/// Whether there are only rows in `b[at..end]`.
+fn only_rows(b: [u8], move at: u64, end: u64) -> bool {
+    while at < end {
+        if rec_kind(b, at) != K_ROW { return false }
+        at += ROW_SIZE
+    }
+    true
+}
+
+/// How many rows at the end of `old[o..oe]` pair up with those at the end of `new[n..ne]`.
+fn rows_alike_at_end(old: [u8], o: u64, move oe: u64, new: [u8], n: u64, move ne: u64) -> u64 {
+    let count: u64 = 0
+    while o < oe && n < ne && same_node(old, oe - ROW_SIZE, new, ne - ROW_SIZE) {
+        oe -= ROW_SIZE
+        ne -= ROW_SIZE
+        count += 1
+    }
+    count
+}
+
+/// Whether the first and the last child changed places and all between them, two or more, is the
+/// same. The last child ends at `oe` on the old side and at `ne` on the new one.
+fn swapped(old: [u8], olds: Vec<Kid>, oe: u64, new: [u8], news: Vec<Kid>, ne: u64) -> bool {
+    let last = olds.len() - 1
+    if last < 3 || news.len() != olds.len() { return false }
+    if olds[0].key != news[last].key || olds[last].key != news[0].key { return false }
+    old[olds[1].at..olds[last].at].eq(new[news[1].at..news[last].at])
+        && same_node(old, olds[0].at, new, news[last].at) && same_node(old, olds[last].at, new, news[0].at)
+}
+
+/// Lets the first and the last child change places. [[Patch.by_key]] would do the same, but it
+/// would have to look at all between them. `tail` is how many children come after these.
+fn Patch.swap(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, new: [u8], news: Vec<Kid>, tail: u64) {
+    let last = olds.len() - 1
+    let first = p.keeps
+    p.keeps += 2
+    p.op(O_MARK, 0)
+    p.op(O_KEEP, 0)
+    p.skip(last - 1)
+    p.left = tail + 1
+    p.op(O_KEEP, 0)
+    p.op(O_BACK, 0)
+    p.op(O_PUT, first + 1)
+    p.step_to(rows, old, olds[last].at, new, news[0].at)
+    p.skip(last - 1)
+    p.left = tail
+    p.op(O_PUT, first)
+    p.step_to(rows, old, olds[0].at, new, news[last].at)
+}
 
 /// Lists the records in `b[at..end]`, and says whether any of them has a key.
 fn collect(b: [u8], move at: u64, end: u64, mut kids: Vec<Kid>) -> bool {
@@ -369,7 +451,9 @@ fn collect(b: [u8], move at: u64, end: u64, mut kids: Vec<Kid>) -> bool {
     keyed
 }
 
-fn Patch.by_place(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, ol: u64, new: [u8], news: Vec<Kid>, nl: u64) {
+fn Patch.by_place(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, new: [u8], news: Vec<Kid>) {
+    let ol = olds.len()
+    let nl = news.len()
     let last = NOWHERE
     for i in 0..nl {
         let b = news[i].at
@@ -391,7 +475,10 @@ fn Patch.step_to(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], a: u64, new: 
     if rec_size(old, a) == size && old[a..a + size].eq(new[b..b + size]) { p.skip(1) } else { p.change(rows, old, a, new, b) }
 }
 
-fn Patch.by_key(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, ol: u64, new: [u8], news: Vec<Kid>, nl: u64, all: bool) {
+/// `tail` is how many children come after these.
+fn Patch.by_key(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>, new: [u8], news: Vec<Kid>, tail: u64, all: bool) {
+    let ol = olds.len()
+    let nl = news.len()
     // For each new child, which old one it was.
     let from: Vec<u64> = Vec.with_capacity(nl)
     let used: Vec<bool> = Vec.filled(ol, false)
@@ -421,7 +508,7 @@ fn Patch.by_key(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>
         from.push(was)
     }
     if found == 0 {
-        if all { p.op(O_CLEAR, 0) } else { p.op(O_DELETE, ol) }
+        if all && tail == 0 { p.op(O_CLEAR, 0) } else { p.op(O_DELETE, ol) }
         p.add(rows, new, news[0].at, news[nl - 1].at + rec_size(new, news[nl - 1].at))
         return
     }
@@ -444,7 +531,7 @@ fn Patch.by_key(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>
         marked = true
         if skip > 0 {
             p.skip(skip)
-            p.left = olds.len() - i
+            p.left = ol + tail - i
         }
         skip = 0
         if used[i] {
@@ -460,7 +547,6 @@ fn Patch.by_key(mut p: Patch, rows: [std.bytes.Bytes], old: [u8], olds: Vec<Kid>
     if gone > 0 { p.op(O_DELETE, gone) }
     if marked { p.op(O_BACK, 0) }
     // Then over the new ones, putting back what moved and making what is new.
-    let tail = olds.len() - ol
     let last = NOWHERE
     for i in 0..nl {
         let was = from[i]
