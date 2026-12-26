@@ -113,6 +113,183 @@ test "moving a node costs no more than taking it out and putting it back" {
     assert page.patch.ops.len() <= 4
 }
 
+/// One child of the list below: its key, and a number that is shown and changes now and then.
+@derive(Copy, Hash)
+struct Item { key: u64, version: u64 }
+
+/// A longer list, changed at random in ways that are nearly, but not always, two children that
+/// change places. The tests make the same changes to a list of their own, to know what to expect.
+struct Mix { items: Vec<Item>, seed: u64, next: u64 }
+
+fn Mix.start(seed: u64) -> Mix {
+    let m = Mix { items: [], seed, next: 0 }
+    m.fill(30)
+    m
+}
+
+fn Mix.fill(mut m: Mix, count: u64) {
+    for _ in 0..count {
+        m.items.push(Item { key: m.next, version: 0 })
+        m.next += 1
+    }
+}
+
+fn Mix.insert(mut m: Mix, at: u64) {
+    m.items.insert(at, Item { key: m.next, version: 0 }) ?? ()
+    m.next += 1
+}
+
+fn Mix.remove(mut m: Mix, at: u64) { let _ = m.items.remove(at) ?? Item { key: 0, version: 0 } }
+
+/// Two different places at least `apart` from each other, the smaller one first.
+fn Mix.two(mut m: Mix, apart: u64) -> (u64, u64) {
+    let a = roll(mut m.seed, m.items.len() - apart)
+    (a, a + apart + roll(mut m.seed, m.items.len() - apart - a))
+}
+
+fn Mix.step(mut m: Mix) {
+    if m.items.len() < 12 { m.fill(20) }
+    if m.items.len() > 60 { m.items.truncate(30) }
+    let way = roll(mut m.seed, 15)
+    let (a, b) = m.two(if way == 1 { 1 } else { 3 })
+    if way == 1 { b = a + 1 }
+    if way == 2 { b = a + 2 }
+    if way == 3 { b = a + 3 }
+    if way <= 9 { m.items.swap(a, b) }
+    // Changed while swapped: a row that moves, or one between them.
+    if way == 4 { m.items[a].version += 1 }
+    if way == 5 { m.items[b].version += 1 }
+    if way == 6 { m.items[a + 1].version += 1 }
+    // Next to the ones that move, and between them.
+    if way == 7 { m.insert([a, a + 1, b, b + 1][roll(mut m.seed, 4)]) }
+    if way == 8 { m.remove([a, a + 1, b - 1, b][roll(mut m.seed, 4)]) }
+    if way == 9 { m.items.swap(a, a + 1) }
+    if way == 10 { m.items.reverse() }
+    if way == 11 { for i in 0..m.items.len() { m.items.swap(i, roll(mut m.seed, i + 1)) } }
+    if way == 12 {
+        m.items.reverse()
+        m.fill(9)
+        m.insert(0)
+    }
+    // Changed in another order too: those that are found again must not stay as they were.
+    if way == 14 { m.items.reverse() }
+    if way >= 13 { for i in 0..m.items.len() { if i % 3 == 0 { m.items[i].version += 1 } } }
+}
+
+/// What the page should say. With `mixed`, not every child is a row.
+fn Mix.text(m: Mix, mixed: bool) -> str {
+    let out = if mixed { "top" } else { "" }
+    for i in m.items { out.push("<${i.key}.${i.version}>") }
+    if mixed { out.push("end") }
+    out
+}
+
+fn show_item(mut d: Node<u64>, i: Item) {
+    d.li { d =>
+        if i.key % 4 == 1 { d.value("v${i.version}") }
+        d.on_click() { 0 }
+        d.text("<${i.key}.${i.version}>")
+    }
+}
+
+fn mix_list(mut ui: Ui, mixed: bool) -> Option<()> {
+    ui.tea(Mix.start(if mixed { 5 } else { 9 }), { ui, m => ui.div { d =>
+        d.button("next") { 1 }
+        d.button("clear") { 2 }
+        d.ul { d =>
+            if mixed { d.p { d => d.text("top") } }
+            for i in m.items {
+                if mixed && i.key % 5 == 0 { d.keyed(i.key) { d => show_item(mut d, i) } }
+                else { d.memo("item", i.key, i) { d => show_item(mut d, i) } }
+            }
+            if mixed { d.text("end") }
+        }
+    } }, { m, move what =>
+        if what == 1 { m.step() }
+        if what == 2 { m.items.clear() }
+    })
+}
+
+/// Every slot is either in use or free, and only the rows on the page have one.
+fn slots_add_up(ui: Ui) -> bool {
+    for slot in ui.free_rows { if ui.used[slot] != 0 { return false } }
+    for slot in ui.full_rows { if ui.used[slot] != ui.pass { return false } }
+    ui.full_rows.len() + ui.free_rows.len() == ui.rows.len()
+}
+
+fn follow(mut page: Page, move m: Mix, mixed: bool) {
+    assert page.text_of("ul") == m.text(mixed)
+    for i in 0..1500 {
+        if i % 200 == 199 {
+            page.click("clear")
+            m.items.clear()
+        } else {
+            page.click("next")
+            m.step()
+        }
+        assert page.text_of("ul") == m.text(mixed)
+        assert slots_add_up(page.ui)
+    }
+}
+
+test "rows that change places, and more at the same time" {
+    let page = Page.open({ ui => mix_list(mut ui, false) })
+    follow(mut page, Mix.start(9), false)
+}
+
+test "children that change places when not all are rows" {
+    let page = Page.open({ ui => mix_list(mut ui, true) })
+    follow(mut page, Mix.start(5), true)
+}
+
+/// Forty rows and ways to change them, with nothing left to chance.
+fn forty_app(mut ui: Ui) -> Option<()> {
+    let start: Vec<u64> = []
+    for i in 0..40 { start.push(i) }
+    ui.tea(move start, { ui, rows => ui.div { d =>
+        for what in ["reverse", "swap", "clear", "nothing"] { d.button(what) { what.clone() } }
+        d.ul { d => for r in rows { d.memo("row", r, r) { d => d.li { d =>
+            d.on_click() { "nothing" }
+            d.text("$r,")
+        } } } }
+    } }, { rows, move what =>
+        if what == "reverse" { rows.reverse() }
+        if what == "swap" { rows.swap(1, 38) }
+        if what == "clear" { rows.clear() }
+    })
+}
+
+test "rows in another order are found and not made again" {
+    let page = Page.open(forty_app)
+    page.click("reverse")
+    // The first few are made again, before it is clear that the order changed.
+    let made: u64 = 0
+    for slot in page.ui.full_rows { if slot >= 40 { made += 1 } }
+    assert made < 8
+    assert page.text_of("li") == "39,"
+}
+
+test "two rows that change places are only taken out and put back" {
+    let page = Page.open(forty_app)
+    page.click("swap")
+    let codes: Vec<u32> = []
+    for op in page.patch.ops { codes.push(op & 31) }
+    // The steps on the way in, and then nothing that goes into a row.
+    assert codes == [O_ENTER, O_SKIP, O_ENTER, O_SKIP, O_MARK, O_KEEP, O_LEFT, O_KEEP, O_BACK, O_PUT, O_LEFT, O_PUT]
+}
+
+test "a click that changes nothing draws nothing" {
+    let page = Page.open(forty_app)
+    page.click_nth("li", 20)
+    assert page.patch.ops.is_empty()
+}
+
+test "rows that are gone are not looked at again" {
+    let page = Page.open(forty_app)
+    page.click("clear")
+    assert page.ui.full_rows.is_empty() && page.ui.free_rows.len() == 40
+}
+
 /// Rows of which one is chosen, shown by a view that is only run for rows that changed.
 fn choice_app(mut ui: Ui) -> Option<()> {
     ui.tea(3u64, { ui, chosen => ui.ul { d =>
