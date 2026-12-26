@@ -484,6 +484,7 @@ fn Screen.do_click(mut s: Screen, spot: Spot, press: Press, x: u64, y: u64, coun
             if href.starts_with("#") { s.go(href[1..].clone()) }
         }
         .Button => if (s.tree.attr(s.ui, node, "type") ?? "submit") == "submit" { s.submit(node) },
+        .Summary => s.fold(s.tree.nodes[node].up),
         .Select => s.pick(node, 1),
         .Text => if count > 0 {
             s.lay()
@@ -520,6 +521,14 @@ fn Screen.untick_others(mut s: Screen, node: u64) {
         }
         at = s.tree.after(at, 0)
     }
+}
+
+/// Opens or closes a `details` element. As in a browser, it stays so until the app says otherwise.
+fn Screen.fold(mut s: Screen, node: u64) {
+    let open = s.ui.name("open")
+    if s.tree.attr(s.ui, node, "open") is .None { s.tree.nodes[node].attrs.push((open, "")) } else { s.tree.nodes[node].attrs.retain { a => a.0 != open } }
+    s.laid = false
+    s.todo.push(.Send { spot: s.tree.spot(node), event: "toggle", press: Press { key: "" } })
 }
 
 /// Goes on to another option of a `select`.
@@ -569,8 +578,8 @@ fn Screen.do_default(mut s: Screen, press: Press) {
     }
     if (kind == .Text || kind == .Area) && s.edit(node, kind, press) { return }
     let click = match press.key {
-        "Enter" => kind == .Button || kind == .Link || kind == .Select,
-        " " => kind == .Button || kind == .Box || kind == .Radio || kind == .Select,
+        "Enter" => kind == .Button || kind == .Link || kind == .Select || kind == .Summary,
+        " " => kind == .Button || kind == .Summary || kind == .Box || kind == .Radio || kind == .Select,
         _ => false,
     }
     if click {

@@ -286,6 +286,20 @@ fn Tree.attr(t: Tree, ui: Ui, node: u64, name: str) -> Option<str> {
     .None
 }
 
+/// The `summary` that opens and closes a `details` element, or `NOWHERE`.
+fn Tree.summary_of(t: Tree, ui: Ui, node: u64) -> u64 {
+    if ui.name_of(t.nodes[node].tag) != "details" { return NOWHERE }
+    let at = t.nodes[node].first
+    while at != NOWHERE && !(t.is_element(at) && ui.name_of(t.nodes[at].tag) == "summary") { at = t.nodes[at].next }
+    at
+}
+
+/// Whether this is the `summary` that opens and closes the `details` around it.
+fn Tree.opens(t: Tree, ui: Ui, node: u64) -> bool {
+    let up = t.nodes[node].up
+    up != NOWHERE && up != 0 && ui.name_of(t.nodes[node].tag) == "summary" && t.summary_of(ui, up) == node
+}
+
 fn Tree.is_element(t: Tree, node: u64) -> bool { t.nodes[node].tag != NOWHERE }
 
 fn Tree.tag(t: Tree, ui: Ui, node: u64) -> str { ui.name_of(t.nodes[node].tag).to_owned() }
@@ -298,8 +312,9 @@ fn Ui.name_of(ui: Ui, id: u64) -> view str { ui.names.keys_view()[id] }
 ///
 /// `what` is either the whole text of an element, in which case the innermost ones with that text
 /// are meant, or a small selector: `tag`, `#id`, `.class`, `[attribute]` and `[attribute=value]`
-/// (`*=` for a part of the value), alone or written together. Elements inside others are given
-/// with a space: `"li .edit"`.
+/// (`*=` for a part of the value), alone or written together. The value can be in quotes, as in a
+/// browser, which needs them around spaces. Elements inside others are given with a space:
+/// `"li .edit"`.
 fn Tree.seek(t: Tree, ui: Ui, what: str) -> Vec<u64> {
     let found: Vec<u64> = []
     let _ = t.seek_text(0, what, mut found)
@@ -330,20 +345,36 @@ fn Tree.seek_text(t: Tree, node: u64, text: str, mut found: Vec<u64>) -> bool {
 
 /// The parts of a selector: what is between the spaces, except for those in brackets.
 fn parts_of(what: str) -> Vec<str> {
-    let parts: Vec<str> = [""]
-    let boxed = false
-    for i in 0..what.len() {
-        let c = what.byte(i)
-        if c == '[' { boxed = true }
-        if c == ']' { boxed = false }
-        if c == ' ' && !boxed {
-            parts.push("")
-        } else {
-            let last = parts.len() - 1
-            parts[last].push(what[i..i + 1])
+    let parts: Vec<str> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < what.len() {
+        if what.byte(at) == '[' { at = box_end(what, at) }
+        if at < what.len() && what.byte(at) == ' ' {
+            parts.push(what[from..at].clone())
+            from = at + 1
         }
+        at += 1
     }
+    parts.push(what[from..].clone())
     parts
+}
+
+/// Where the bracket that opens at `at` is closed. One between quotes doesn't count.
+fn box_end(what: str, move at: u64) -> u64 {
+    let quote: u8 = 0
+    while at < what.len() {
+        let c = what.byte(at)
+        if quote != 0 { if c == quote { quote = 0 } } else if c == ']' { break } else if c == '"' || c == '\'' { quote = c }
+        at += 1
+    }
+    at
+}
+
+/// The value in a selector, without quotes around it.
+fn unquoted(value: str) -> str {
+    let n = value.len()
+    if n >= 2 && (value.byte(0) == '"' || value.byte(0) == '\'') && value.byte(n - 1) == value.byte(0) { value[1..n - 1].clone() } else { value.clone() }
 }
 
 /// Whether the node fits the last part, and the elements around it the ones before.
@@ -363,17 +394,9 @@ fn Tree.fits(t: Tree, ui: Ui, node: u64, part: str) -> bool {
     if part.is_empty() { return false }
     let from: u64 = 0
     while from < part.len() {
-        let end = from + 1
         let boxed = part.byte(from) == '['
-        while end < part.len() {
-            let c = part.byte(end)
-            if boxed {
-                if c == ']' { break }
-            } else if c == '.' || c == '#' || c == '[' {
-                break
-            }
-            end += 1
-        }
+        let end = if boxed { box_end(part, from) } else { from + 1 }
+        while !boxed && end < part.len() && part.byte(end) != '.' && part.byte(end) != '#' && part.byte(end) != '[' { end += 1 }
         let word: str = part[from..end]
         let ok = if word.starts_with(".") {
             let class: str = word[1..]
@@ -383,13 +406,14 @@ fn Tree.fits(t: Tree, ui: Ui, node: u64, part: str) -> bool {
         } else if boxed {
             let eq = word.find("=") ?? word.len()
             let name: str = word[1..eq]
+            let value = if eq == word.len() { "" } else { unquoted(word[eq + 1..].clone()) }
             end += 1
             if eq == word.len() {
                 t.attr(ui, node, name).is_some()
             } else if name.ends_with("*") {
-                (t.attr(ui, node, name[..name.len() - 1]) ?? "").contains(word[eq + 1..])
+                (t.attr(ui, node, name[..name.len() - 1]) ?? "").contains(value)
             } else {
-                t.attr(ui, node, name) is .Some(value) && value == word[eq + 1..]
+                t.attr(ui, node, name) is .Some(its) && its == value
             }
         } else {
             word == "*" || ui.name_of(t.nodes[node].tag) == word

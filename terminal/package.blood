@@ -6,7 +6,7 @@
 /// a program crashes, is killed or is suspended. There is no C code here.
 Package {
     name: "concur.terminal"
-    version: "0.1.0"
+    version: "0.1.1"
     deps: [Dep { name: "concur" }]
     caps: [.Stdio, .Tty, .Clock, .Random, .Fs, .Env]
     ffi: Ffi { symbols: [] }

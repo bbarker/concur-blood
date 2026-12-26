@@ -594,7 +594,7 @@ Time doesn't pass in a test, and nothing is fetched. The page writes down what i
 | `page.input(what, text)`, `page.check(what, yes)`, `page.key(what, key)` | types, ticks, presses a key |
 | `page.send(what, n, event, detail)` | any other event |
 
-`what` is the exact text of an element, such as `"Cancel"`, or a small selector: a tag, `#id`, `.class`, `[name=value]`, or several of them with spaces between, for one in another.
+`what` is the exact text of an element, such as `"Cancel"`, or a small selector: a tag, `#id`, `.class`, `[name=value]`, or several of them with spaces between, for one in another. A value with spaces is written in quotes, as in a browser: `[aria-label="Your name"]`.
 
 `blood test` runs the tests. Because no browser is started, all the tests of this book run in a few seconds.
 
@@ -661,7 +661,7 @@ The app comes first. A key that a handler takes with `on_only`, or that is in th
 
 ### What it looks like
 
-Text flows into lines, blocks go below each other, and lists and tables look like lists and tables. Of CSS, the parts are understood that make sense for characters: colours, bold and the like, `display` with `flex`, `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`, and `position: fixed` with `top`, `right`, `bottom` and `left` for things that stay in a corner. A width in `ch` counts columns. A button with a `width` or `padding` is a filled box, and all of it can be clicked. You can put them in `style`, or pass a style sheet:
+Text flows into lines, blocks go below each other, and lists and tables look like lists and tables. Of CSS, the parts are understood that make sense for characters: colours, bold and the like, `display` with `flex`, `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`, and `position: fixed` with `top`, `right`, `bottom` and `left` for things that stay in a corner. A width in `ch` counts columns. A button with a `width` or `padding` is a filled box, and all of it can be clicked. A closed `details` shows only its `summary`, which opens and closes it. You can put them in `style`, or pass a style sheet:
 
 ```blood
 concur.terminal.Options { name: "todos", css: ".done { opacity: 0.5 } .board { white-space: pre }" }

@@ -315,12 +315,26 @@ fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' }
 
 fn Canvas.look_of(c: Canvas, ui: Ui, t: Tree, node: u64, up: Look) -> Look {
     let look = up.of_tag(ui.name_of(t.nodes[node].tag))
+    if t.opens(ui, node) {
+        look.display = .Item
+        look.marker = true
+    }
     if t.nodes[node].attrs.is_empty() && t.nodes[node].props.is_empty() && c.rules.is_empty() { return look }
     for rule in c.rules { if t.fits_all(ui, node, rule.parts) { look.apply(rule.css) } }
     if t.attr(ui, node, "style") is .Some(css) { look.apply(css) }
     if t.attr(ui, node, "hidden") is .Some(_) { look.display = .Hidden }
     if t.attr(ui, node, "disabled") is .Some(_) { look.paint.bits |= DIM }
     look
+}
+
+/// Lays out what is in an element. Of a closed `details`, that is its summary.
+fn Canvas.inside(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, mut pen: Pen) {
+    let summary = t.summary_of(ui, node)
+    if summary != NOWHERE && t.attr(ui, node, "open") is .None {
+        c.element(ui, t, summary, look, mut pen)
+    } else {
+        c.flow(ui, t, t.nodes[node].first, look, mut pen)
+    }
 }
 
 /// Lays out `first` and the nodes after it.
@@ -357,7 +371,7 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
         // A picture: say what is on it.
         if !label.is_empty() { c.words("[$label]", look, node, mut pen) }
     } else if !sized && look.display == .Inline {
-        c.flow(ui, t, t.nodes[node].first, look, mut pen)
+        c.inside(ui, t, node, look, mut pen)
     } else if look.display == .Atom || look.display == .Inline {
         let sample = c.box_of(ui, t, node, tag, look, 0, ENDLESS, 0, true)
         // Buttons and fields have a space around them, whatever is next to them.
@@ -430,7 +444,7 @@ fn Canvas.box_of(mut c: Canvas, ui: Ui, t: Tree, node: u64, tag: str, look: Look
         end = size.1
     } else {
         let pen = Pen.new(left, inner_right, top, look.align, dry)
-        c.flow(ui, t, t.nodes[node].first, look, mut pen)
+        c.inside(ui, t, node, look, mut pen)
         pen.end_line(mut c)
         used = pen.widest
         end = pen.y
@@ -463,9 +477,10 @@ fn Canvas.picture(mut c: Canvas, node: u64, label: str, look: Look, x: u64, righ
     (right - x, end)
 }
 
-/// What stands before an item of a list.
+/// What stands before an item of a list, or before the summary of a `details`.
 fn marker_of(ui: Ui, t: Tree, node: u64) -> str {
     let list = t.nodes[node].up
+    if t.opens(ui, node) { return if t.attr(ui, list, "open") is .None { "▸" } else { "▾" } }
     if list == 0 || ui.name_of(t.nodes[list].tag) != "ol" { return "•" }
     let n: u64 = 1
     let before = t.nodes[node].prev
@@ -663,11 +678,12 @@ fn Canvas.table(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, x: u64, r
 // ---- Fields and buttons ----------------------------------------------------------------------
 
 @derive(Copy, Eq)
-enum Control { None, Button, Link, Text, Area, Box, Radio, Select }
+enum Control { None, Button, Link, Text, Area, Box, Radio, Select, Summary }
 
 fn control_of(ui: Ui, t: Tree, node: u64, tag: str) -> Control {
     match tag {
-        "button" | "summary" => .Button,
+        "button" => .Button,
+        "summary" => if t.opens(ui, node) { .Summary } else { .None },
         "a" => if t.attr(ui, node, "href") is .None { .None } else { .Link },
         "textarea" => .Area,
         "select" => .Select,

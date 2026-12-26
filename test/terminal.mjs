@@ -44,7 +44,8 @@ const click = async (what, { nth = 0, count = 1 } = {}) => {
   const lines = screen().split("\n");
   const found = [];
   lines.forEach((line, y) => { for (let x = line.indexOf(what); x >= 0; x = line.indexOf(what, x + 1)) found.push([x + 1, y + 1]); });
-  const [x, y] = found[nth];
+  // Its second letter: a number that grows before it can push it on by a column at any time.
+  const x = found[nth][0] + (what.length > 2 ? 1 : 0), y = found[nth][1];
   for (let i = 0; i < count; i++) await type(`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`);
 };
 

@@ -419,3 +419,60 @@ test "buttons with room around their text" {
     screen.settle()
     assert screen.finished()
 }
+
+fn folding_app(mut ui: Ui) -> Option<()> {
+    ui.tea(0u64, { ui, n => ui.div { d =>
+        d.form { d =>
+            d.on_submit() { n + 100 }
+            d.details { d =>
+                d.summary { d => d.text("More") }
+                d.text("Some ")
+                d.b { d => d.text("words") }
+            }
+        }
+        d.details { d =>
+            d.open(n < 2)
+            d.on("toggle") { _ => .Some(n + 10) }
+            d.summary { d => d.text("Rest") }
+            d.button("Next") { n + 1 }
+        }
+        d.text("At $n")
+    } }, { n, move next => n = next })
+}
+
+test "a closed details shows only its summary, which opens and closes it" {
+    let screen = Screen.open(folding_app, 40, 10)
+    assert screen.text() == "▸ More\n▾ Rest\n[Next]\nAt 0"
+    screen.press("Enter")
+    // It opens, and doesn't submit the form around it.
+    assert screen.text() == "▾ More\nSome words\n▾ Rest\n[Next]\nAt 0"
+    // What the user opened stays open when the page changes, and what the app closes is closed.
+    screen.click("[Next]")
+    assert screen.text() == "▾ More\nSome words\n▾ Rest\n[Next]\nAt 1"
+    screen.click("[Next]")
+    assert screen.text() == "▾ More\nSome words\n▸ Rest\nAt 2"
+    screen.click("▾ More")
+    assert screen.text() == "▸ More\n▸ Rest\nAt 2"
+    screen.press(" ")
+    assert screen.text().starts_with("▾ More\n")
+    // The app hears of it.
+    screen.press("Tab")
+    assert screen.focused() == "Rest"
+    screen.press("Enter")
+    assert screen.text() == "▾ More\nSome words\n▾ Rest\n[Next]\nAt 12"
+}
+
+/// Neither of the two is the summary of a `details`.
+fn stray_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.details { d => d.text("No summary") }
+        d.summary { d => d.text("No details") }
+    }
+}
+
+test "a details without a summary stays open, and a summary alone is only text" {
+    let screen = Screen.open(stray_app, 40, 10)
+    assert screen.text() == "No summary\nNo details"
+    screen.press("Tab")
+    assert screen.focused() == ""
+}

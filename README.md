@@ -32,6 +32,7 @@ The site has three parts, and you can build it yourself with `tools/build-site.s
 | `book/`, `web/site/` | the book and the rest of the site |
 | `starter/` | a first web app and a first terminal app, to copy |
 | `bench/` | the benchmark and its results |
+| `CHANGES.md` | what is new in each version |
 
 ## Try it
 

@@ -133,7 +133,8 @@ pub fn Page.send(mut page: Page, what: str, nth: u64, event: str, move detail: E
 /// Clicks the first element that fits.
 ///
 /// `what` is the whole text of the element, or a small selector: a tag, `#id`, `.class` or
-/// `[attribute=value]` (`*=` for a part of the value), alone or written together, with a space between an element and one in it.
+/// `[attribute="value"]` (`*=` for a part of the value; a value without spaces needs no quotes), alone
+/// or written together, with a space between an element and one in it.
 pub fn Page.click(mut page: Page, what: str) { let _ = page.send(what, 0, "click", Event.none()) }
 
 /// Clicks the `nth` element that fits, counting from 0.

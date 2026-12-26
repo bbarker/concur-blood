@@ -134,3 +134,31 @@ test "a memo runs again when anything it sees changes" {
         assert page.count(".chosen") == 1 && page.text_of(".chosen") == "row $i"
     }
 }
+
+fn named_app(mut ui: Ui) -> Option<()> {
+    ui.div { d =>
+        d.input { d => d.name("qty"); d.aria_label("Größe [cm] of a \"wheel\"") }
+        d.input { d => d.name("price"); d.placeholder("a.b#c") }
+        d.p { d => d.class("note"); d.text("Öl") }
+    }
+}
+
+test "a selector can have quotes, as in a browser" {
+    let page = Page.open(named_app)
+    for what in ["[name=qty]", "[name=\"qty\"]", "[name='qty']", "div [name=\"qty\"]", "input[name='qty'][aria-label]"] {
+        assert page.count(what) == 1
+    }
+    assert page.count("[name=\"q\"]") == 0
+    assert page.count("[name*='i']") == 1
+    assert page.count("[placeholder='a.b#c']") == 1
+    // Spaces and brackets between quotes belong to the value.
+    assert page.count("[aria-label*=\"[cm] of\"]") == 1
+    assert page.count("div [aria-label*='e [cm]'][name=qty]") == 1
+}
+
+test "what is looked for can have any letters" {
+    let page = Page.open(named_app)
+    assert page.count("Öl") == 1
+    assert page.count("Größe") == 0
+    assert page.count("[aria-label*=Größe]") == 1
+}
