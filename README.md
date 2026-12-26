@@ -2,6 +2,15 @@
 
 [Concur](https://github.com/purescript-concur/purescript-concur-react) is a way to write user interfaces in which a part of the page is an ordinary function: it asks something, waits for the answer, and returns it. This is Concur for the [Blood](https://github.com/anomalyco/blood) language. The same code runs on a web page, as WebAssembly, and in a terminal.
 
+## → [Read the book](https://bbarker.github.io/concur-blood/)
+
+It explains everything on one page, and every demo in it runs right there. The same site has two more parts:
+
+- **[The examples](https://bbarker.github.io/concur-blood/examples.html)** are those of all the Concurs and a few new ones, 45 in total, with their source.
+- **[The benchmark](https://bbarker.github.io/concur-blood/benchmark.html)** compares Concur with Leptos and plain JavaScript.
+
+## A first look
+
 ```blood
 fn hello(mut ui: concur.Ui) -> Option<()> {
     let name = ui.div { d =>
@@ -15,11 +24,28 @@ fn hello(mut ui: concur.Ui) -> Option<()> {
 }
 ```
 
-The site has three parts, and you can build it yourself with `tools/build-site.sh`:
+The first `div` is shown until a name is entered. Then the second one takes its place, and is shown until the button is clicked. Nothing has to keep track of which one is showing.
 
-- **The book** explains everything on one page, with demos that run in it.
-- **The examples** are those of all the Concurs and a few new ones, 45 in total, with their source.
-- **The benchmark** compares Concur with Leptos and plain JavaScript.
+## A monad and a monoid
+
+You don't need these words to use Concur. But if you know them from Haskell or PureScript, they say most of what there is to know. Widgets go together in two ways:
+
+| | In time | In space |
+| --- | --- | --- |
+| What happens | one widget follows another, and can use its result | widgets are on the page together, and the first to finish decides |
+| What that is | a **monad** | a **monoid** |
+| Putting two together | `>>=` is a `?` after the widget | `<>`, or `<\|>`, is an element with both in it, or `ui.orr` for no element |
+| What adds nothing | `pure a` is `.Some(a)` | `mempty` is `ui.never()`, which shows nothing and never finishes |
+
+Both are in the example above. The `?` after the first `div` hands its result to the rest of the function, as `<-` does in a `do` block. Inside of each `div`, the parts are put together with `<>`: the text never finishes, so the field or the button decides.
+
+Blood's traits cannot describe a monad, so these are functions and not instances. They do keep to the laws, and [tests](book/tour.blood) check that on the page. That is of use every day:
+
+- **Both ways are associative.** Any few steps in a row, or any few neighbours, can become a function of their own, and the page stays the same.
+- **`never` adds nothing.** A list of widgets may be empty, without a special case.
+- **One law does not hold.** `(a <|> b) >>= f` is something else than `(a >>= f) <|> (b >>= f)`. A step after an element replaces everything in it. A step inside of it replaces only its own part, and the neighbours stay.
+
+The book has more on [the monad](https://bbarker.github.io/concur-blood/#return-types) and on [the monoid](https://bbarker.github.io/concur-blood/#changing-the-page-on-events), with a demo of that last point.
 
 ## What is here
 
@@ -46,7 +72,7 @@ blood build terminal_demos.main -o build/demos
 build/demos                         # a menu of examples in your terminal
 ```
 
-To use Concur in a project of your own, see “Getting started” in the book.
+To use Concur in a project of your own, see [“Getting started”](https://bbarker.github.io/concur-blood/#getting-started) in the book.
 
 ## Tests
 
