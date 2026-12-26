@@ -2,6 +2,11 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## Not released yet
+
+- **Long lists of `memo` rows:** a list in another order is shown without running the views of all its rows again, two rows that change places cost less, and a long list that is gone no longer slows down later events.
+- **In a browser:** a click far down a long list finds its place faster.
+
 ## 0.1.1
 
 - **Terminal:** a closed `details` shows only its `summary`, with ▸ before it. A click, Enter or the space key opens and closes it, and the app gets `toggle`. Before, everything in it was shown, and the summary submitted the form around it.
