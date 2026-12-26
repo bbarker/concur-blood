@@ -2,14 +2,47 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/// Times the table app without a page: `blood run --release profile.main`.
+/// Times the table app, and a list that is put in another order, without a page:
+/// `blood run --release profile.main`.
 namespace profile
 
-struct Bench { ui: concur.Ui, patch: concur.Patch }
+struct Bench { ui: concur.Ui, patch: concur.Patch, app: fn(mut concur.Ui) -> Option<()> }
+
+fn Bench.open(app: fn(mut concur.Ui) -> Option<()>) -> Bench {
+    let b = Bench { ui: concur.Ui.new(), patch: concur.Patch.new(), app }
+    b.ui.run { ui => app(mut ui) }
+    b.patch.draw(mut b.ui)
+    b
+}
+
+fn table(mut ui: concur.Ui) -> Option<()> { bench.app(mut ui, 0) }
+
+/// A thousand rows and buttons that put them in another order, or show others.
+fn list(mut ui: concur.Ui) -> Option<()> {
+    let rows: Vec<u64> = []
+    for i in 0..1000 { rows.push(i) }
+    ui.tea(move rows, { ui, rows => ui.div { d =>
+        for i in 0..5 { d.button("way $i") { i } }
+        d.ul { d => for r in rows { d.memo("row", r, r) { d => d.li { d =>
+            d.class("row")
+            d.span { d => d.text("Row $r") }
+            d.button("Remove") { 0 }
+        } } } }
+    } }, { rows, move way =>
+        let n = rows.len()
+        if way == 0 { rows.reverse() }
+        // 387 has no factor in common with 1000, so every row goes somewhere.
+        if way == 1 { for i in 0..n { rows[i] = i * 387 % n } }
+        if way == 2 { for i in 0..n { rows[i] = i } }
+        if way == 3 { rows.swap(1, n - 2) }
+        if way == 4 { for i in 0..n { rows[i] += 1000 } }
+    })
+}
 
 fn Bench.click(mut b: Bench, path: [u32]) {
     let handlers = b.ui.handlers(path, b.ui.event_id("click"))
-    let _ = b.ui.deliver(handlers, concur.Event.none()) { ui => bench.app(mut ui, 0) }
+    let app = b.app
+    let _ = b.ui.deliver(handlers, concur.Event.none()) { ui => app(mut ui) }
     b.patch.draw(mut b.ui)
 }
 
@@ -25,9 +58,7 @@ fn Bench.time(mut b: Bench, name: str, count: u64, path: [u32], undo: [u32]) nee
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let b = Bench { ui: concur.Ui.new(), patch: concur.Patch.new() }
-    b.ui.run { ui => bench.app(mut ui, 0) }
-    b.patch.draw(mut b.ui)
+    let b = Bench.open(table)
     let button: [u32; 7] = [0, 0, 0, 1, 0, 0, 0]
     let clear: [u32; 7] = [0, 0, 0, 1, 0, 4, 0]
     let swap: [u32; 7] = [0, 0, 0, 1, 0, 5, 0]
@@ -38,5 +69,11 @@ pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     b.time("swap", 20000, swap, [])?
     b.time("select", 20000, one, [])?
     b.time("update", 10, update, [])?
+    let l = Bench.open(list)
+    l.time("reverse a list", 1000, [0, 0], [])?
+    l.time("shuffle a list", 1000, [0, 1], [0, 2])?
+    l.time("sort a list", 1000, [0, 2], [0, 1])?
+    l.time("swap in a list", 1000, [0, 3], [])?
+    l.time("show other rows", 1000, [0, 4], [])?
     0
 }
