@@ -288,6 +288,7 @@ fn Node.stamped<A: std.Storable>(mut n: Node<A>, view_name: str, key: u64, sees:
         n.ui.out.push_bytes(n.ui.was.view_range(old, old + ROW_SIZE))
         return
     }
+    if old == NOWHERE && !wanted && n.ui.seek_row(key, stamp) { return }
     n.ui.child()
     if wanted {
         // The handler is in here, at the same place as it was when the row was written.
@@ -348,6 +349,47 @@ fn Ui.find_row(mut ui: Ui, name: u64, key: u64) -> u64 {
     at
 }
 
+/// Writes a row again that is on screen but not where it was expected, and says whether it did. A
+/// few such rows are quicker made again than looked for, and new ones are looked for in vain. So
+/// this gives up at first, tries now and then, and lists where all rows are once it has found one:
+/// then the list is in another order.
+@inline(never)
+fn Ui.seek_row(mut ui: Ui, key: u64, stamp: u64) -> bool {
+    if ui.run_from == NOWHERE { return false }
+    if ui.places_of != ui.run_from {
+        ui.misses += 1
+        if ui.misses < 8 || ui.misses & (ui.misses - 1) != 0 { return false }
+        if !ui.list_rows(key) { return false }
+    }
+    let at = ui.places.lookup(key) ?? NOWHERE
+    if at == NOWHERE { return false }
+    ui.run_at = at + ROW_SIZE
+    if row_stamp(ui.was, at) != stamp { return false }
+    ui.child()
+    ui.use_slot(row_slot(ui.was, at))
+    ui.out.push_bytes(ui.was.view_range(at, at + ROW_SIZE))
+    true
+}
+
+/// Lists where the rows of the current run were on screen, if one of them has this key.
+fn Ui.list_rows(mut ui: Ui, key: u64) -> bool {
+    let end = ui.run_from
+    let there = false
+    while end < ui.was.len() && rec_kind(ui.was, end) == K_ROW {
+        there = there || row_key(ui.was, end) == key
+        end += ROW_SIZE
+    }
+    if !there { return false }
+    ui.places.clear()
+    let at = ui.run_from
+    while at < end {
+        ui.places.insert(row_key(ui.was, at), at)
+        at += ROW_SIZE
+    }
+    ui.places_of = ui.run_from
+    true
+}
+
 /// Begins a run of rows, and finds the run of the same view that has not been matched yet.
 fn Ui.start_run(mut ui: Ui, name: u64) {
     let nth: u64 = 0
@@ -361,6 +403,8 @@ fn Ui.start_run(mut ui: Ui, name: u64) {
         }
         nth -= 1
     }
+    ui.run_from = ui.run_at
+    ui.misses = 0
     ui.run_in = ui.open
     ui.runs.push(Run { view_of: name, at: ui.out.len() })
 }

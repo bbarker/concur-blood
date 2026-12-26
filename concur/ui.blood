@@ -64,6 +64,13 @@ pub struct Ui {
     /// The element that the current run is in, and where its next one was on screen.
     priv run_in: u64
     priv run_at: u64
+    /// Where the current run started on screen, or `NOWHERE` if it was not there, and how many of
+    /// its rows were not where they were expected.
+    priv run_from: u64
+    priv misses: u64
+    /// Where each row was on screen, by key, for the run that started at `places_of`.
+    priv places: Map<u64, u64>
+    priv places_of: u64
     /// The scope whose steps are running.
     priv scope: u64
     priv scopes: Vec<Scope>
@@ -170,7 +177,8 @@ fn Ui.hollow() -> Ui {
         out: std.bytes.Bytes.new(), was: std.bytes.Bytes.new(), open: NOWHERE, hit: NOWHERE, hit_row: NOWHERE,
         declined: false, key: 0, key_at: NOWHERE, rows: [], used: [], full_rows: [], free_rows: [],
         pass: 0, in_use: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
-        run_in: NOWHERE, run_at: 0, scope: 0, scopes: [], spare: [], boxes: [],
+        run_in: NOWHERE, run_at: 0, run_from: NOWHERE, misses: 0, places: Map.new(), places_of: NOWHERE,
+        scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
         calls: [], dirty: false, over: false, fired: 0, names: Map.new(), fresh_names: [], heard: [], index: Map.new(),
         index_of: NOWHERE,
@@ -397,6 +405,7 @@ pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
         ui.run_in = NOWHERE
         ui.pass += 1
         ui.in_use = 0
+        ui.places_of = NOWHERE
         ui.in_row = false
         ui.scope = 0
         ui.scopes[0].restart()
