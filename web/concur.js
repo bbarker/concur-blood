@@ -301,9 +301,7 @@ class Mount {
     const path = [];
     for (let node = target; node !== root; node = node.parentNode) {
       if (!node) return;
-      let place = 0;
-      for (let before = node.previousSibling; before; before = before.previousSibling) place++;
-      path.push(place);
+      path.push(placeOf(node));
     }
     path.reverse();
     const value = encoder.encode(typeof event.detail === "string" ? event.detail
@@ -455,6 +453,33 @@ class Mount {
       }
     }
   }
+}
+
+/// How many siblings are before a node. Near either end of the list they are counted here. Further
+/// in the browser does it, by way of a range: that is quicker than visiting each one.
+function placeOf(node) {
+  let before = node.previousSibling;
+  let after = node.nextSibling;
+  for (let steps = 0; steps < 64; steps++) {
+    if (!before) return steps;
+    if (!after) return node.parentNode.childNodes.length - 1 - steps;
+    before = before.previousSibling;
+    after = after.nextSibling;
+  }
+  return countBefore(node);
+}
+
+let range;
+let elsewhere;
+function countBefore(node) {
+  range ??= new Range();
+  elsewhere ??= new Document();
+  range.setStartBefore(node);
+  const place = range.startOffset;
+  // A browser keeps ranges up to date when the page changes. In a document of its own it costs
+  // nothing.
+  range.setStart(elsewhere, 0);
+  return place;
 }
 
 const KEPT = Symbol("concur");

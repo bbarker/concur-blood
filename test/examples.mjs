@@ -229,6 +229,12 @@ const tests = {
     assert.equal(await get("tbody tr:nth-child(2) td", "$.textContent"), "999");
     await click("", { among: "tbody tr:nth-child(3) td:nth-child(2) a" });
     assert.equal(await get("tr.danger td", "$.textContent"), "3");
+    // A click finds its row wherever it is: near either end, or far from both.
+    for (const n of [1, 64, 65, 66, 500, 935, 936, 937, 1000]) {
+      await click("", { among: `tbody tr:nth-child(${n}) td:nth-child(2) a` });
+      assert.equal(await get(`tbody tr:nth-child(${n})`, "$.className"), "danger");
+      assert.equal(await count("tr.danger"), 1);
+    }
     await click("", { among: "tbody tr:nth-child(1) td:nth-child(3) a" });
     assert.equal(await count("tbody tr"), 999);
     await click("Clear");
