@@ -290,6 +290,60 @@ test "rows that are gone are not looked at again" {
     assert page.ui.full_rows.is_empty() && page.ui.free_rows.len() == 40
 }
 
+/// Rows from two views, one after the other, that share their keys. A click on one says which it was.
+fn answer_app(mut ui: Ui) -> Option<()> {
+    let start: Vec<u64> = []
+    for i in 0..40 { start.push(i) }
+    ui.tea((start, 9999u64), { ui, s => ui.div { d =>
+        d.p { d => d.text("${s.1}") }
+        for way in 0..4 { d.button("way $way") { 1000 + way } }
+        d.ul { d =>
+            for r in s.0 { d.memo("first", r, r) { d => d.li { d =>
+                d.on_click() { r }
+                d.text("$r")
+            } } }
+            for r in s.0 { d.memo("second", r, r) { d => d.li { d =>
+                d.on_click() { r + 100 }
+                d.text("${r + 100}")
+            } } }
+        }
+    } }, { s, move what =>
+        if what < 1000 { s.1 = what } else { put_in_order(mut s.0, what - 1000) }
+    })
+}
+
+fn put_in_order(mut rows: Vec<u64>, way: u64) {
+    let n = rows.len()
+    if way == 0 { rows.reverse() }
+    if way == 1 { for i in 0..n { rows[i] = i * 7 % n } }
+    if way == 2 { rows.sort() }
+    if way == 3 { rows.swap(1, n - 2) }
+}
+
+test "a row that moved still answers for itself" {
+    let page = Page.open(answer_app)
+    let order: Vec<u64> = []
+    for i in 0..40 { order.push(i) }
+    let seed: u64 = 11
+    for _ in 0..400 {
+        let way = roll(mut seed, 4)
+        page.click_nth("button", way)
+        put_in_order(mut order, way)
+        // Before any click: that would put a wrong row right again.
+        let should = ""
+        for r in order { should.push("$r") }
+        for r in order { should.push("${r + 100}") }
+        assert page.text_of("ul") == should
+        for _ in 0..3 {
+            let nth = roll(mut seed, 80)
+            page.click_nth("li", nth)
+            assert page.text_of("p") == "${order[nth % 40] + nth / 40 * 100}"
+            assert page.text_of("ul") == should
+        }
+        assert slots_add_up(page.ui)
+    }
+}
+
 /// Rows of which one is chosen, shown by a view that is only run for rows that changed.
 fn choice_app(mut ui: Ui) -> Option<()> {
     ui.tea(3u64, { ui, chosen => ui.ul { d =>
