@@ -62,7 +62,7 @@ The book has more on [the monad](https://bbarker.github.io/concur-blood/#return-
 
 ## Try it
 
-You need Blood 0.0.23 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
+You need Blood 0.0.25 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
 
 ```sh
 tools/build-site.sh                 # the site, into site/
