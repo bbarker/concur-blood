@@ -2,12 +2,12 @@
 
 [Concur](https://github.com/purescript-concur/purescript-concur-react) is a way to write user interfaces in which a part of the page is an ordinary function: it asks something, waits for the answer, and returns it. This is Concur for the [Blood](https://github.com/anomalyco/blood) language. The same code runs on a web page, as WebAssembly, and in a terminal.
 
-## → [Read the book](https://bbarker.github.io/concur-blood/)
+## → [Read the book](https://concur.bloodpkgs.org/)
 
 It explains everything on one page, and every demo in it runs right there. The same site has two more parts:
 
-- **[The examples](https://bbarker.github.io/concur-blood/examples.html)** are those of all the Concurs and a few new ones, 45 in total, with their source.
-- **[The benchmark](https://bbarker.github.io/concur-blood/benchmark.html)** compares Concur with Leptos and plain JavaScript.
+- **[The examples](https://concur.bloodpkgs.org/examples.html)** are those of all the Concurs and a few new ones, 45 in total, with their source.
+- **[The benchmark](https://concur.bloodpkgs.org/benchmark.html)** compares Concur with Leptos and plain JavaScript.
 
 ## A first look
 
@@ -45,7 +45,7 @@ Blood has no operators for this, and you can't add any. Its traits cannot descri
 - **`never` adds nothing.** A list of widgets may be empty, without a special case.
 - **One law does not hold.** A step after an element replaces everything in it. A step inside of it replaces only its own part, and the neighbours stay. In Haskell's notation, `(a <|> b) >>= f` is something else than `(a >>= f) <|> (b >>= f)`.
 
-The book has more on [the monad](https://bbarker.github.io/concur-blood/#return-types) and on [the monoid](https://bbarker.github.io/concur-blood/#changing-the-page-on-events), with a demo of that last point.
+The book has more on [the monad](https://concur.bloodpkgs.org/#return-types) and on [the monoid](https://concur.bloodpkgs.org/#changing-the-page-on-events), with a demo of that last point.
 
 ## What is here
 
@@ -72,7 +72,7 @@ blood build terminal_demos.main -o build/demos
 build/demos                         # a menu of examples in your terminal
 ```
 
-To use Concur in a project of your own, see [“Getting started”](https://bbarker.github.io/concur-blood/#getting-started) in the book.
+To use Concur in a project of your own, see [“Getting started”](https://concur.bloodpkgs.org/#getting-started) in the book.
 
 ## Tests
 
