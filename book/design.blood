@@ -85,6 +85,52 @@ test "tea is view and update" {
     assert page.text() == "-  1  +"
 }
 
+// region: beside
+struct Shop { cups: u64 = 1, next: u64 = 1, sending: Vec<u64> = [], came: Vec<str> = [] }
+
+enum ShopSays { More, Order, Came(u64) }
+
+fn shop_view(mut ui: concur.Ui, s: Shop) -> Option<ShopSays> {
+    ui.div { d =>
+        d.text("Cups: ${s.cups} ")
+        d.button("One more") { .More }
+        d.button("Order") { .Order }
+        d.p { d => d.text("${s.sending.len()} on their way. ${std.text.join(s.came, " ")}") }
+    }
+}
+
+fn shop_beside(mut n: concur.Node<ShopSays>, s: Shop) {
+    for order in s.sending {
+        // Imagine a request here.
+        n.add_keyed(order) { ui => ui.delay(3000)?; .Some(.Came(order)) }
+    }
+}
+
+fn Shop.update(mut s: Shop, move says: ShopSays) {
+    match move says {
+        .More => s.cups += 1
+        .Order => { s.sending.push(s.next); s.next += 1 }
+        .Came(order) => { s.sending.retain { x => x != order }; s.came.push("Order $order came.") }
+    }
+}
+
+fn shop(mut ui: concur.Ui) -> Option<()> {
+    ui.tea_beside(Shop {}, shop_view, shop_beside, { s, move says => s.update(move says) })
+}
+// end
+
+pub fn shop_demo(mut ui: concur.Ui) -> Option<()> { shop(mut ui) }
+
+test "an order goes on while the cups are counted" {
+    let page = concur.Page.open(shop)
+    page.click("Order")
+    page.click("Order")
+    page.click("One more")
+    assert page.waiting() == ["delay 3000", "delay 3000"]
+    page.answer("delay", "")
+    assert page.text() == "Cups: 2  One more Order 1 on their way. Order 1 came."
+}
+
 // region: forms-in-turn
 /// One form after another.
 fn forms_in_turn(mut ui: concur.Ui, count: u64) -> Option<Vec<Form>> {

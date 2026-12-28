@@ -101,6 +101,7 @@ fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
         144 => book.design.tea_demo(mut ui),
         145 => book.design.one_piece_demo(mut ui),
         146 => book.signals.hello_demo(mut ui),
+        147 => book.design.shop_demo(mut ui),
         _ => ui.text("There is no such demo."),
     }
 }

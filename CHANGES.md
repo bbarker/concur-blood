@@ -2,6 +2,12 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.5
+
+- **Requests beside a view:** `ui.tea_beside(model, view, beside, update)` is `tea` with requests, timers and shortcuts that go on while messages come and go. In `ui.tea` each message starts the view over: a request in it that wasn't done yet is cancelled and sent again, and what it orders may then arrive twice. If your app sends anything from inside a `tea` view, move it beside the view.
+- **In a browser:** when an effect or `autofocus` puts the focus somewhere, `on_focus` there and `on_blur` where it was now reach the app. They were lost before.
+- **In a browser:** `ui.tell("focus", …)` no longer selects what is in the field, as before 0.1.4. An app that opens a field with the first key somebody typed lost that key with the second one. If the field was empty and the app fills it afterwards, the new text is still selected.
+
 ## 0.1.4
 
 - **In a browser:** whoever comes into a field with Tab has its text selected, so that typing replaces it. That now stays so when the app changes the text right after, such as when a server's answer fills it in. Before, what was typed was added to the new text: 3 became 13.

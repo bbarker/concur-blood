@@ -120,3 +120,64 @@ test "entering an element is not entering the one around it" {
     page.click("span")
     assert page.text() == "11"
 }
+
+struct Kiosk { typed: str = "", next: u64 = 1, sending: Vec<u64> = [], said: Vec<str> = [] }
+
+enum KioskSays { Typed(str), Order, Sent(u64, str), Drop, Tick }
+
+fn kiosk_view(mut ui: Ui, k: Kiosk) -> Option<KioskSays> {
+    ui.div { d =>
+        d.input { d => d.value(k.typed); d.on_input { t => .Typed(t.clone()) } }
+        if k.typed != "" { d.p { d => d.text("You type ${k.typed}") } }
+        d.button("Order") { .Order }
+        d.button("Drop") { .Drop }
+        d.p { d => d.text(std.text.join(k.said, ", ")) }
+    }
+}
+
+fn kiosk_beside(mut n: Node<KioskSays>, k: Kiosk) {
+    n.add { ui => ui.delay(1000)?; .Some(.Tick) }
+    for id in k.sending { n.add_keyed(id) { ui => .Some(.Sent(id, match move ui.call("send", "$id")? { .Ok(a) => a, .Err(e) => e })) } }
+}
+
+fn Kiosk.update(mut k: Kiosk, move m: KioskSays) {
+    match move m {
+        .Typed(t) => k.typed = t
+        .Order => { k.sending.push(k.next); k.next += 1 }
+        .Sent(id, what) => { k.said.push("$id $what"); if what != "again" { k.sending.retain { x => x != id } } }
+        .Drop => { let _ = (try k.sending.pop()).ok(); }
+        .Tick => k.said.push("tick")
+    }
+}
+
+fn kiosk(mut ui: Ui) -> Option<()> { ui.tea_beside(Kiosk {}, kiosk_view, kiosk_beside, { k, move m => k.update(move m) }) }
+
+test "what runs beside the view goes on when the view starts over" {
+    let page = Page.open(kiosk)
+    page.click("Order")
+    page.click("Order")
+    assert page.waiting() == ["delay 1000", "send 1", "send 2"]
+    let running = page.running()
+    page.input("input", "a")
+    page.input("input", "")
+    // The same ones, and none of them anew.
+    assert page.running() == running
+    // One in the middle finishes, and the others don't notice.
+    page.answer("send", "ok")
+    assert page.text().contains("1 ok") && page.running() == [running[0], running[2]]
+    // Whoever is still there after it finished starts over, alone.
+    page.answer("send", "again")
+    assert page.text().contains("1 ok, 2 again") && page.waiting() == ["delay 1000", "send 2"] && page.running()[0] == running[0] && page.running()[1] > running[2]
+    page.answer("delay", "")
+    assert page.text().contains("tick") && page.waiting() == ["send 2", "delay 1000"]
+    // Nobody wants its answer any more.
+    page.click("Drop")
+    assert page.waiting() == ["delay 1000"]
+}
+
+/// The numbers of the effects that run: another number is an effect that was started anew.
+fn Page.running(page: Page) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for c in page.calls { if c is .Start { id, .. } { out.push(id) } }
+    out
+}

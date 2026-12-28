@@ -97,6 +97,8 @@ pub struct Ui {
     priv fresh_names: Vec<str>
     /// Which events, by name, the page has been asked to listen for.
     priv heard: Vec<bool>
+    /// The outermost child scope that finished last.
+    priv finished: u64
     /// Finds a reordered child scope: positions by key in the children of `index_of`.
     priv index: Map<u64, u64>
     priv index_of: u64
@@ -181,7 +183,7 @@ fn Ui.hollow() -> Ui {
         scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
         calls: [], dirty: false, over: false, fired: 0, names: Map.new(), fresh_names: [], heard: [], index: Map.new(),
-        index_of: NOWHERE,
+        index_of: NOWHERE, finished: NOWHERE,
     }
 }
 

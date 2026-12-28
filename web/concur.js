@@ -105,7 +105,8 @@ export const effects = {
   focus: (selector, { root, drawn }) => drawn(() => {
     const element = root.querySelector(selector);
     element?.focus();
-    if (element && element === document.activeElement && element.matches("input")) { element.select(); entered = element; }
+    // What the app has put there already is the start of what somebody types.
+    if (element && element === document.activeElement && element.matches("input") && element.value === "") entered = element;
   }),
 };
 
@@ -246,6 +247,7 @@ class Mount {
     this.names = app.names.slice();
     this.running = new Map();
     this.busy = false;
+    this.drawing = false;
     this.queue = [];
     this.afterwards = [];
     this.stop = new AbortController();
@@ -258,6 +260,7 @@ class Mount {
     this.busy = false;
     if (options.autofocus !== false) this.takeFocus();
     this.wantsFocus = null;
+    if (this.queue.length) this.later(() => false);
   }
 
   /// Browsers only heed `autofocus` while a page loads, so it is done here for later views.
@@ -315,8 +318,13 @@ class Mount {
     app.reserve(size);
     const count = app.call(4, this.handle, 0n, 0, size);
     const memory = app.wasm.memory.buffer;
-    // A copy: a custom element may start another app while this one is being drawn.
-    this.patch(new Uint32Array(memory, app.at, count).slice(), decoder.decode(new Uint8Array(memory, app.at + count * 4, size - count * 4)));
+    this.drawing = true;
+    try {
+      // A copy: a custom element may start another app while this one is being drawn.
+      this.patch(new Uint32Array(memory, app.at, count).slice(), decoder.decode(new Uint8Array(memory, app.at + count * 4, size - count * 4)));
+    } finally {
+      this.drawing = false;
+    }
   }
 
   /// What an effect is given besides its argument. Work for `drawn` is done once the page is up to
@@ -372,8 +380,10 @@ class Mount {
     if (this.busy) return;
     this.busy = true;
     try {
-      while (this.queue.length) if (this.queue.shift()()) this.settle();
-      if (this.wantsFocus) this.takeFocus();
+      while (this.queue.length) {
+        if (this.queue.shift()()) this.settle();
+        if (!this.queue.length && this.wantsFocus) this.takeFocus();
+      }
     } finally {
       this.busy = false;
     }
@@ -387,12 +397,33 @@ class Mount {
 
   event(id, event) {
     // Changing the page can make the browser send events, such as when a field with the focus goes.
-    if (this.busy) return;
+    if (this.drawing) return;
+    // An effect can, too, such as one that puts the focus somewhere. The app is told of that next.
+    if (this.busy) { this.queue.push(() => this.dispatch(id, event)); return; }
+    if (!this.dispatch(id, event)) return;
+    const { target } = event;
+    this.busy = true;
+    try {
+      this.settle();
+      // The browser has already changed the field. If the app did not go along, change it back.
+      for (const name of ["value", "checked"]) {
+        const want = target[KEPT]?.[name];
+        if (want !== undefined && target[name] !== want) target[name] = want;
+      }
+      if (this.wantsFocus) this.takeFocus();
+    } finally {
+      this.busy = false;
+      if (this.queue.length) this.later(() => false);
+    }
+  }
+
+  /// Gives the app an event. Returns whether it wants to do something about it.
+  dispatch(id, event) {
     const { root } = this;
     const target = event.target;
     const path = [];
     for (let node = target; node !== root; node = node.parentNode) {
-      if (!node) return;
+      if (!node) return false;
       path.push(placeOf(node));
     }
     path.reverse();
@@ -418,21 +449,8 @@ class Mount {
     app.bytes(size).set(key, at);
     app.bytes(size).set(value, at + key.length);
     const result = app.call(1, this.handle, 0n, size, 0);
-    if (!result) return;
     if (result & 2) event.preventDefault();
-    this.busy = true;
-    try {
-      this.settle();
-      // The browser has already changed the field. If the app did not go along, change it back.
-      for (const name of ["value", "checked"]) {
-        const want = target[KEPT]?.[name];
-        if (want !== undefined && target[name] !== want) target[name] = want;
-      }
-      if (this.wantsFocus) this.takeFocus();
-    } finally {
-      this.busy = false;
-      if (this.queue.length) this.later(() => false);
-    }
+    return result !== 0;
   }
 
   patch(ops, text) {
@@ -576,8 +594,9 @@ function countBefore(node) {
 
 const KEPT = Symbol("concur");
 
-/// The field that somebody came into with Tab and hasn't touched yet. The browser has selected
-/// its text, so that typing replaces it.
+/// The field that somebody came into with Tab, or an empty one that the app put them in, and that
+/// they haven't touched yet. When the app fills it now, the text is selected, so that typing
+/// replaces it.
 let entered = null;
 let tabbed = false;
 let entering = false;

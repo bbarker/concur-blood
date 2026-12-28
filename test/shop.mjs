@@ -107,10 +107,17 @@ try {
   await becomes("31");
   await page.type("4");
   await becomes("314");
+  // The app only puts them there: what is in the field may be the start of what they type.
   await page.click("button:last-of-type");
   await page.sleep(100);
   await page.type("5");
-  await becomes("5");
+  await becomes("3145");
+  // It was empty, and the app fills it while they are there.
+  await start("/count");
+  await page.click("button:last-of-type");
+  await becomes("1");
+  await page.type("7");
+  await becomes("7");
 
   await start("/held");
   assert.equal(await key({ key: "ArrowUp" }), true);

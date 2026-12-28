@@ -220,6 +220,7 @@ pub fn Node.add<A: std.Storable>(mut n: Node<A>, widget: (mut Ui) -> Option<A>) 
     if n.won.is_some() { return }
     let up = n.ui.enter(n.ui.scopes[n.ui.scope].seen)
     n.won = result_of(mut n.ui, widget)
+    if n.won.is_some() { n.ui.finished = n.ui.scope }
     n.ui.leave(up)
 }
 
@@ -416,6 +417,7 @@ pub fn Node.add_keyed<A: std.Storable>(mut n: Node<A>, key: u64, widget: (mut Ui
     // The top bit keeps keys apart from places.
     let up = n.ui.enter(key | 1 << 63)
     n.won = result_of(mut n.ui, widget)
+    if n.won.is_some() { n.ui.finished = n.ui.scope }
     n.ui.leave(up)
     n.ui.key = old.0
     n.ui.key_at = old.1

@@ -128,6 +128,11 @@ const tests = {
     await is("Ada, Grace");
   },
   "design-tea": async () => { await click("+"); await click("+"); await click("-"); await is("- 1 +"); },
+  "design-shop": async () => {
+    await click("Order"); await click("Order"); await click("One more");
+    await shows("Cups: 2 One moreOrder 2 on their way.");
+    await shows("0 on their way. Order 1 came. Order 2 came.");
+  },
   "design-one_piece": async () => { await click("Say hello"); await shows("Hello, sailor!"); await click("Start over"); assert.equal(await count("button"), 2); },
   "design-greeter": async () => {
     await click("Say hello");

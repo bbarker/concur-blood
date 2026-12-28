@@ -463,6 +463,15 @@ For a view that should keep running indefinitely, `tea` takes the initial model,
 <!-- code: design.tea -->
 <!-- demo: design.tea -->
 
+Every message starts the view over, along with everything in it. For text and buttons that makes no difference. A request is another matter: if it's still running when someone types a letter, Concur cancels it and sends it again. The server may have acted on the first one already, and now there are two orders.
+
+Put requests and timers *beside* the view with `tea_beside`. They keep running while messages come and go. Order twice, then add a cup while you wait.
+
+<!-- code: design.beside -->
+<!-- demo: design.shop -->
+
+An order runs for as long as its number is in `sending`. When it finishes, its message goes to the same `update`, which takes the number off the list. Give anything that comes and goes a key with `add_keyed`. A running step keeps the argument it started with, so if the argument changes, the key should change too.
+
 ### Small parts
 
 Let's give our sailor a *Start over* button.
@@ -784,7 +793,7 @@ If you've written widgets in [PureScript](https://github.com/purescript-concur/p
 | `andd` | `ui.all(items) { ui, item => … }`, and `ui.both` for two types |
 | `forever` | `ui.forever(state) { ui, state => … }`, which also passes a state on |
 | `loopState` | `ui.loop_state(state) { ui, state => … }` with `.Next` and `.Done` |
-| `tea` | `ui.tea(model, view, update)` |
+| `tea` | `ui.tea(model, view, update)`, or `ui.tea_beside(model, view, beside, update)` when requests should outlive a message |
 | `retryUntil`, `retryUntilLoop` | `ui.retry_until`, `ui.retry_until_loop` |
 | `empty`, `mempty` | `ui.never()` |
 | `x <$ button [onClick] […]` | `d.button("…") { x }`, or `d.button_with { d => … }` with a body |

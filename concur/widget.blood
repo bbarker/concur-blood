@@ -61,6 +61,10 @@ pub fn Ui.forever<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
 
 /// The Elm architecture: shows `view` of a state, and lets `update` change the state in place for
 /// each message the view finishes with.
+///
+/// Each message starts the whole view over, with everything that runs in it. A request that isn't
+/// done yet is cancelled and sent again, and an order may then arrive twice. Let requests, timers
+/// and the like run beside the view, with [[Ui.tea_beside]].
 pub fn Ui.tea<S: std.Clone + std.Storable, M, A: std.Clone + std.Storable>(
     mut ui: Ui, move init: S, view_of: (mut Ui, S) -> Option<M>, update: (mut S, move M) -> (),
 ) -> Option<A> {
@@ -75,6 +79,67 @@ pub fn Ui.tea<S: std.Clone + std.Storable, M, A: std.Clone + std.Storable>(
         update(mut state, message)
         ui.rewind(from)
         ui.wipe(scope)
+    }
+    ui.give_back(cell, move state)
+    ui.leave(up)
+    ui.after(from, .None)
+}
+
+/// [[Ui.tea]] with widgets that run beside the view: requests, timers, shortcuts. A message starts
+/// the view over, but these go on until they finish or are no longer there. Each of them that
+/// finishes gives a message to `update`, too, and starts over by itself if it is still there then.
+///
+/// Give those that come and go a key with [[Node.add_keyed]]. What runs keeps what it was started
+/// with, so its key has to change when that does. Those that are always there come first, with
+/// [[Node.add]].
+///
+/// ```blood
+/// ui.tea_beside(Shop {}, shown, { n, s =>
+///     n.add { ui => .Some(.Pressed(ui.shortcut(["Mod+s"])?)) }
+///     for o in s.sending { n.add_keyed(o.id) { ui => .Some(.Sent(o.id, ui.request(o.request())?)) } }
+/// }, { s, move m => s.update(move m) })
+/// ```
+pub fn Ui.tea_beside<S: std.Clone + std.Storable, M: std.Storable, A: std.Clone + std.Storable>(
+    mut ui: Ui, move init: S, view_of: (mut Ui, S) -> Option<M>, beside: (mut Node<M>, S) -> (), update: (mut S, move M) -> (),
+) -> Option<A> {
+    match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }
+    let from = ui.out.len()
+    let up = ui.enter(0)
+    let scope = ui.scope
+    if ui.scopes[scope].cell == EMPTY { ui.scopes[scope].cell = ui.put(move init) }
+    let cell = ui.scopes[scope].cell
+    let state: S = ui.borrow(cell)
+    loop {
+        // First what runs beside it: an answer is then in the first view that is drawn.
+        let _ = ui.enter(0)
+        let n: Node<M> = Node { ui: std.mem.replace(mut ui, Ui.hollow()), won: .None }
+        n.ui.finished = NOWHERE
+        beside(mut n, state)
+        let Node { ui: back, won } = move n
+        ui = move back
+        if won is .Some(message) {
+            // Only the one that finished starts over. The others weren't reached, and stay.
+            if ui.finished != NOWHERE { ui.wipe(ui.finished) }
+            update(mut state, message)
+            ui.rewind(from)
+            ui.scope = scope
+            ui.scopes[scope].restart()
+            continue
+        }
+        ui.leave(scope)
+        let _ = ui.enter(1)
+        let view_scope = ui.scope
+        let got = view_of(mut ui, state)
+        if got is .Some(message) {
+            update(mut state, message)
+            ui.rewind(from)
+            ui.wipe(view_scope)
+            ui.scope = scope
+            ui.scopes[scope].restart()
+            continue
+        }
+        ui.leave(scope)
+        break
     }
     ui.give_back(cell, move state)
     ui.leave(up)
