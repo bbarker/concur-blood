@@ -238,6 +238,50 @@ pub fn Ui.store(mut ui: Ui, key: str, value: str) -> Option<()> { ui.tell("store
 /// Gets a URL and finishes with the text that came back, or what went wrong.
 pub fn Ui.fetch(mut ui: Ui, url: str) -> Option<Result<str, str>> { ui.call("fetch", url) }
 
+/// What [[Ui.request]] sends.
+@derive(std.Json)
+pub struct Request {
+    pub method: str = "POST"
+    pub url: str
+    pub headers: Vec<Header> = []
+    /// Not sent with `GET` and `HEAD`.
+    pub body: str = ""
+}
+
+@derive(std.Json)
+pub struct Header { pub name: str, pub value: str }
+
+/// What a server said to a [[Request]].
+@derive(std.Json)
+pub struct Reply { pub status: u64, pub body: str }
+
+/// Asks a server and finishes with its reply, whatever its status is. `.Err` means that there was
+/// none, such as without a network.
+///
+/// ```blood
+/// let reply = ui.request(.{ url: "/orders", body: std.json.encode(order) })?
+/// ```
+pub fn Ui.request(mut ui: Ui, ask: Request) -> Option<Result<Reply, str>> { ui.call_json<Reply, Request>("request", ask) }
+
+/// The path in the page's address, with what is after `?`: `/orders/12?page=2`.
+pub fn Ui.path(mut ui: Ui) -> Option<str> {
+    match ui.call("path", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("/") }
+}
+
+/// Finishes with the path when it is another than `known`. While an app waits for this, a click on
+/// a link to one of its own pages changes the path and does not load the page anew.
+///
+/// The server has to answer all these addresses with the app's page.
+pub fn Ui.path_change(mut ui: Ui, known: str) -> Option<str> {
+    match ui.call("path-change", known)? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some(known.clone()) }
+}
+
+/// Goes to another page of the app. The browser's Back leads here again.
+pub fn Ui.visit(mut ui: Ui, path: str) -> Option<()> { ui.tell("visit", path) }
+
+/// Changes the address without a step in the browser's history: for a filter that is being typed.
+pub fn Ui.visit_instead(mut ui: Ui, path: str) -> Option<()> { ui.tell("visit-instead", path) }
+
 /// The part of the page's address after `#`.
 pub fn Ui.route(mut ui: Ui) -> Option<str> {
     match ui.call("route", "")? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
@@ -258,6 +302,16 @@ pub fn Ui.go_to(mut ui: Ui, route: str) -> Option<()> { ui.tell("set-route", rou
 /// still does.
 pub fn Ui.key_press(mut ui: Ui, take: str) -> Option<str> {
     match ui.call("key", take)? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
+}
+
+/// Finishes with the first of these shortcuts that is pressed anywhere on the page: `"Mod+k"`,
+/// `"Alt+Shift+n"`, `"Escape"`, `"?"`. `Mod` is ⌘ on a Mac and Ctrl elsewhere, and `"Space"` is the
+/// space key. The browser does not act on it itself.
+///
+/// In a field only those with Ctrl, Alt or ⌘ count, and `Escape` and the F keys. If several widgets
+/// wait for the same shortcut, the one that asked last gets it.
+pub fn Ui.shortcut(mut ui: Ui, wanted: [str]) -> Option<str> {
+    match ui.call("shortcut", std.text.join(wanted.to_vec(), "\n"))? { .Ok(text) => .Some(text.clone()), .Err(_) => .Some("") }
 }
 
 /// Finishes when the keys that are held down are others than `known`, with the new ones. They are

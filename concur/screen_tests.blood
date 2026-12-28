@@ -570,3 +570,55 @@ test "what is next to a tall button is as far down as its text" {
     screen.settle()
     assert screen.focused() == "two"
 }
+
+fn pages_app(mut ui: Ui) -> Option<()> {
+    let first = ui.path()?
+    ui.forever(first) { ui, path =>
+        ui.div { d =>
+            d.text("At $path ")
+            for to in ["/pears", "//elsewhere.example"] { d.a { d => d.href(to); d.text(to) } }
+            d.add { ui => ui.path_change(path) }
+            if path == "/pears" { d.add { ui => ui.visit_instead("/pears?ripe=1")?; ui.never() } }
+        }
+    }
+}
+
+test "links lead to the app's own pages, and back" {
+    let screen = Screen.open(pages_app, 60, 5)
+    assert screen.text().starts_with("At / ")
+    screen.click("/pears")
+    assert screen.text().starts_with("At /pears?ripe=1 ")
+    screen.click("//elsewhere.example")
+    assert screen.text().starts_with("At /pears?ripe=1 ")
+    screen.press("Alt+ArrowLeft")
+    assert screen.text().starts_with("At / ")
+}
+
+fn shortcut_app(mut ui: Ui) -> Option<()> {
+    let first = "none"
+    ui.forever(first) { ui, last =>
+        ui.div { d =>
+            d.text("Last: $last ")
+            d.button("Go") { "went" }
+            d.input { d => d.placeholder("Name") }
+            d.add { ui => ui.shortcut(["Mod+k", "?", "Alt+Shift+ArrowUp", "g", "Escape"]) }
+            if last == "Mod+k" { d.add { ui => let _ = ui.shortcut(["Escape"])?; .Some("closed") } }
+        }
+    }
+}
+
+test "shortcuts work everywhere, but leave a field its letters" {
+    let screen = Screen.open(shortcut_app, 60, 5)
+    for (press, name) in [
+        ("Ctrl+k", "Mod+k"), ("Escape", "closed"), ("Escape", "Escape"), ("?", "?"),
+        ("k", "?"), ("Alt+Shift+ArrowUp", "Alt+Shift+ArrowUp"), ("g", "g"), ("Shift+ArrowUp", "g"),
+    ] {
+        screen.press(press)
+        assert screen.text().starts_with("Last: $name ")
+    }
+    screen.click("Name")
+    for key in ["?", "g"] { screen.press(key) }
+    assert screen.text() == "Last: g [Go] ?g"
+    screen.press("Ctrl+k")
+    assert screen.text().starts_with("Last: Mod+k ")
+}

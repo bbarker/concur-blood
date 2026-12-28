@@ -19,8 +19,8 @@ const SVG = "http://www.w3.org/2000/svg";
 const CAPTURE = new Set(["focus", "blur", "load", "error", "scroll", "toggle", "mouseenter", "mouseleave"]);
 
 /// Effects every app can use. Each gets the argument and `{ signal, state }`, and returns its
-/// answer or a promise of it; throwing makes the effect fail. The signal aborts when the widget
-/// that asked is gone.
+/// answer or a promise of it; throwing makes the effect fail. The signal aborts when the answer is
+/// there, or the widget that asked is gone.
 export const effects = {
   log: (line) => console.log(line),
   now: () => String(Date.now()),
@@ -47,10 +47,40 @@ export const effects = {
     if (!reply.ok) throw new Error(`${reply.status} ${reply.statusText}`);
     return reply.text();
   },
+  request: async (ask, { signal }) => {
+    const { method, url, headers, body } = JSON.parse(ask);
+    const sent = method === "GET" || method === "HEAD" ? undefined : body;
+    const reply = await fetch(url, { method, headers: headers.map(({ name, value }) => [name, value]), body: sent, signal });
+    return JSON.stringify({ status: reply.status, body: await reply.text() });
+  },
   route: () => location.hash.slice(1),
   "set-route": (route) => { location.hash = route; },
   "route-change": (_, { signal }) => new Promise((done) =>
     addEventListener("hashchange", () => done(location.hash.slice(1)), { signal, once: true })),
+  path: () => path(),
+  visit: (to) => visit(to, "pushState"),
+  "visit-instead": (to) => visit(to, "replaceState"),
+  "path-change": (known, { signal }) => {
+    // As long as an app asks for this, links to its own pages do not load the page anew.
+    addEventListener("click", followLink, { signal });
+    return settled(signal, ["popstate", VISITED], () => path() === known ? undefined : path());
+  },
+  shortcut: (list, { signal }) => new Promise((done) => {
+    const wanted = list.split("\n");
+    const hear = (event) => {
+      const found = wanted.find((shortcut) => isPressed(shortcut, event));
+      if (found === undefined) return false;
+      event.preventDefault();
+      done(found);
+      return true;
+    };
+    if (!listening.length) addEventListener("keydown", tellLast);
+    listening.push(hear);
+    signal.addEventListener("abort", () => {
+      listening.splice(listening.indexOf(hear), 1);
+      if (!listening.length) removeEventListener("keydown", tellLast);
+    });
+  }),
   key: (take, { signal }) => new Promise((done) => {
     addEventListener("keydown", (event) => {
       if (!event.ctrlKey && !event.metaKey && take.split(" ").includes(event.key) && !inField(event)) event.preventDefault();
@@ -77,6 +107,59 @@ export const effects = {
 
 /// Whether a key goes to a field, which needs it itself: to move the cursor, or a slider.
 function inField({ target }) { return target.matches?.("input, textarea, select, [contenteditable]"); }
+
+const VISITED = "concur-visited";
+
+function path() { return location.pathname + location.search; }
+
+function visit(to, how) {
+  if (to === path()) return;
+  history[how](null, "", to);
+  dispatchEvent(new Event(VISITED));
+}
+
+/// Goes where a link leads without loading a page, if that is what the click is for and the link
+/// is to a page of this app.
+function followLink(event) {
+  const link = event.target.closest?.("a[href]");
+  if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (link.origin !== location.origin || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+  const to = link.pathname + link.search;
+  if (link.hash && to === path()) return;
+  event.preventDefault();
+  if (to === path()) return;
+  visit(to + link.hash, "pushState");
+  scrollTo(0, 0);
+}
+
+/// What waits for shortcuts. The last one that asked hears of a key first, so a dialog comes
+/// before the page that is behind it.
+const listening = [];
+function tellLast(event) {
+  if (event.defaultPrevented || event.isComposing) return;
+  for (let i = listening.length - 1; i >= 0; i--) if (listening[i](event)) return;
+}
+
+const ON_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+/// Whether `event` is a shortcut such as `Mod+k`, `Alt+Shift+ArrowUp`, `Escape` or `?`. In a field,
+/// a key without Ctrl, Alt or ⌘ belongs to the field, except for those that write nothing there.
+function isPressed(shortcut, event) {
+  const parts = shortcut.split("+");
+  const key = parts.pop() || "+";
+  const held = new Set(parts.map((part) => part === "Mod" ? (ON_MAC ? "Meta" : "Ctrl") : part));
+  // Some keyboards write @ or { with Ctrl and Alt.
+  const writes = event.key.length === 1 && event.getModifierState("AltGraph");
+  const free = held.size - held.has("Shift") > 0 || /^(Escape|F\d+)$/.test(key);
+  if (!free && inField(event)) return false;
+  if (event.ctrlKey !== held.has("Ctrl") && !writes || event.metaKey !== held.has("Meta") || event.altKey !== held.has("Alt") && !writes) return false;
+  // Shift is needed to write a sign such as `?` at all, on one keyboard and not on another.
+  const isSign = key.length === 1 && key.toLowerCase() === key.toUpperCase();
+  if (!isSign && event.shiftKey !== held.has("Shift")) return false;
+  // On a Mac, Alt with a letter writes another sign.
+  const pressed = ON_MAC && event.altKey && /^Key[A-Z]$/.test(event.code) ? event.code[3] : event.key;
+  return (pressed === " " ? "space" : pressed.toLowerCase()) === key.toLowerCase();
+}
 
 /// Answers with what `look` returns as soon as that is not undefined. It looks now, and after each
 /// of the events.
@@ -268,6 +351,7 @@ class Mount {
   }
 
   answer(id, failed, text) {
+    this.running.get(id)?.abort();
     this.running.delete(id);
     const bytes = encoder.encode(text);
     this.app.reserve(bytes.length);

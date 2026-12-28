@@ -45,9 +45,11 @@ jobs:
       - name: Build the site
         run: PLAY=1 tools/build-site.sh
       - name: Test the site in Chrome
-        run: node test/examples.mjs chromium && node test/book.mjs chromium
+        run: |
+          node test/examples.mjs chromium && node test/book.mjs chromium
+          blood build shop --emit cdylib --target wasm32-unknown-unknown --opt 3 -o build/shop.wasm && node test/shop.mjs chromium
       - name: Test the site in Firefox
-        run: node test/examples.mjs firefox && node test/book.mjs firefox
+        run: node test/examples.mjs firefox && node test/book.mjs firefox && node test/shop.mjs firefox
       - name: Test the examples in a terminal
         run: blood build terminal_demos.main -o build/demos && node test/terminal.mjs
       - uses: actions/upload-pages-artifact@v5

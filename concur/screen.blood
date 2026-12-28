@@ -25,6 +25,9 @@ pub struct Press {
     pub alt: bool = false
 }
 
+/// Where the app is: what a browser shows as its address.
+struct Address { path: str, route: str }
+
 /// Something that is still to happen. Between two of them, the app's effects are answered and the
 /// page is brought up to date.
 enum Todo {
@@ -71,7 +74,8 @@ pub struct Screen {
     priv touched: Spot
     /// Where the mouse button went down.
     priv pressed: Spot
-    priv routes: Vec<str>
+    /// Where the app has been, the last one last.
+    priv visited: Vec<Address>
     priv held: Vec<str>
     /// What should get the focus once it is there.
     priv seek_focus: str
@@ -102,7 +106,8 @@ pub struct Kept {
     priv waiting: Vec<Waiting>
     priv touched: Spot
     priv pressed: Spot
-    priv routes: Vec<str>
+    /// Where the app has been, the last one last.
+    priv visited: Vec<Address>
     priv held: Vec<str>
     priv seek_focus: str
     priv shown: Vec<Cell>
@@ -116,7 +121,7 @@ pub fn Screen.keep(move s: Screen) -> Kept {
         ui: move s.ui, patch: move s.patch, tree: move s.tree, canvas: move s.canvas, width: s.width,
         height: s.height, top: s.top, focus: s.focus, place: s.place, follow: s.follow, drawn: s.drawn, laid: s.laid,
         todo: move s.todo, calls: move s.calls, waiting: move s.waiting, touched: s.touched, pressed: s.pressed,
-        routes: move s.routes, held: move s.held, seek_focus: move s.seek_focus, shown: move s.shown,
+        visited: move s.visited, held: move s.held, seek_focus: move s.seek_focus, shown: move s.shown,
         back: move s.back, cursor: s.cursor,
     }
 }
@@ -128,7 +133,7 @@ pub fn Kept.open(move s: Kept, app: fn(mut Ui) -> Option<()>) -> Screen {
         ui: move s.ui, patch: move s.patch, tree: move s.tree, canvas: move s.canvas, width: s.width,
         height: s.height, top: s.top, focus: s.focus, place: s.place, follow: s.follow, drawn: s.drawn, laid: s.laid,
         todo: move s.todo, calls: move s.calls, waiting: move s.waiting, touched: s.touched, pressed: s.pressed,
-        routes: move s.routes, held: move s.held, seek_focus: move s.seek_focus, shown: move s.shown,
+        visited: move s.visited, held: move s.held, seek_focus: move s.seek_focus, shown: move s.shown,
         back: move s.back, cursor: s.cursor,
     }
 }
@@ -139,7 +144,7 @@ pub fn Screen.new(app: fn(mut Ui) -> Option<()>, width: u64, height: u64) -> Scr
     let s = Screen {
         ui: Ui.new(), app, patch: Patch.new(), tree: Tree.new(), canvas: Canvas.new(), width, height, top: 0,
         focus: NO_SPOT, place: 0, follow: false, drawn: false, laid: false, todo: [], calls: [], waiting: [],
-        touched: NO_SPOT, pressed: NO_SPOT, routes: [""], held: [], seek_focus: "", shown: [], back: [], cursor: .None,
+        touched: NO_SPOT, pressed: NO_SPOT, visited: [Address { path: "/", route: "" }], held: [], seek_focus: "", shown: [], back: [], cursor: .None,
     }
     s.ui.run { ui => app(mut ui) }
     s.collect()
@@ -180,9 +185,10 @@ fn Screen.collect(mut s: Screen) {
         for call in calls {
             match call {
                 .Start { id, name, arg } => match name {
-                    "route" => s.hand(id, .Ok(s.route())),
-                    "key" | "click" | "route-change" => s.waiting.push(Waiting { id, name: name.clone(), arg: arg.clone() }),
-                    "held" | "window-size" => {
+                    "route" => s.hand(id, .Ok(s.here().route)),
+                    "path" => s.hand(id, .Ok(s.here().path)),
+                    "key" | "click" | "route-change" | "shortcut" => s.waiting.push(Waiting { id, name: name.clone(), arg: arg.clone() }),
+                    "held" | "window-size" | "path-change" => {
                         s.waiting.push(Waiting { id, name: name.clone(), arg: arg.clone() })
                         s.check(id)
                     }
@@ -198,7 +204,12 @@ fn Screen.collect(mut s: Screen) {
                     if s.calls.len() == started { s.calls.push(call.clone()) }
                 }
                 .Tell { name, arg } => match name {
-                    "set-route" => s.go(arg),
+                    "set-route" => s.go(Address { path: s.here().path, route: arg.clone() }),
+                    "visit" => s.go(Address { path: arg.clone(), route: "" }),
+                    "visit-instead" => {
+                        s.visited[s.visited.len() - 1].path = arg.clone()
+                        s.check_all("path-change")
+                    }
                     "focus" => s.seek_focus = arg.clone(),
                     _ => s.calls.push(call.clone()),
                 },
@@ -222,6 +233,9 @@ fn Screen.check(mut s: Screen, id: u64) {
             for key in s.held { if wanted.contains(key) { down.push(key.clone()) } }
             down.sort()
             now = std.text.join(down, " ")
+        } else if w.name == "path-change" {
+            known = w.arg.clone()
+            now = s.here().path
         } else {
             known = w.arg.clone()
             now = "${s.width} ${s.height}"
@@ -255,19 +269,28 @@ fn Screen.answer_all(mut s: Screen, name: str, answer: str) {
     }
 }
 
-fn Screen.route(s: Screen) -> str { s.routes[s.routes.len() - 1].clone() }
+fn Screen.here(s: Screen) -> Address { s.visited[s.visited.len() - 1].clone() }
 
-fn Screen.go(mut s: Screen, route: str) {
-    if s.route() == route { return }
-    s.routes.push(route.clone())
-    s.answer_all("route-change", route)
+fn Screen.go(mut s: Screen, to: Address) {
+    let was = s.here()
+    if was.path == to.path && was.route == to.route { return }
+    s.visited.push(to.clone())
+    s.arrive(was)
+}
+
+/// Tells the app that it is at another place than before.
+fn Screen.arrive(mut s: Screen, was: Address) {
+    let now = s.here()
+    if now.route != was.route { s.answer_all("route-change", now.route) }
+    if now.path != was.path { s.check_all("path-change") }
 }
 
 /// Follows the last link back.
 fn Screen.back(mut s: Screen) {
-    if s.routes.len() < 2 { return }
-    s.routes.truncate(s.routes.len() - 1)
-    s.answer_all("route-change", s.route())
+    if s.visited.len() < 2 { return }
+    let was = s.here()
+    s.visited.truncate(s.visited.len() - 1)
+    s.arrive(was)
 }
 
 // ---- What comes in ---------------------------------------------------------------------------
@@ -423,11 +446,41 @@ fn Screen.send(mut s: Screen, spot: Spot, event: str, move detail: Event) -> boo
     only
 }
 
+/// Which of these shortcuts this is, or `""`. `concur.js` has the same rules for the browser.
+fn Screen.pressed_of(s: Screen, wanted: [str], press: Press) -> str {
+    let in_field = s.tree.has(s.focus) && (s.control(s.focus.node) == .Text || s.control(s.focus.node) == .Select)
+    for shortcut in wanted {
+        let parts = shortcut.split("+")
+        let key = parts[parts.len() - 1].clone()
+        let held = parts.slice(0, parts.len() - 1)
+        let (ctrl, alt, shift) = (held.contains("Mod") || held.contains("Ctrl"), held.contains("Alt"), held.contains("Shift"))
+        if in_field && !ctrl && !alt && key != "Escape" && !(key.len() > 1 && key.starts_with("F")) { continue }
+        // A terminal says "?" or "K", and seldom whether Shift was held for it.
+        let letter = press.key.len() == 1
+        if press.ctrl != ctrl || press.alt != alt || !letter && press.shift != shift { continue }
+        let same = if letter && shift { press.key == std.text.upper(key) } else if letter && ctrl { std.text.lower(press.key) == std.text.lower(key) } else { press.key == key || press.key == " " && key == "Space" }
+        if same { return shortcut.clone() }
+    }
+    ""
+}
+
 fn Screen.do_key(mut s: Screen, press: Press) {
     s.lay()
     let only = s.send(s.focus, "keydown", s.detail(s.focus, press))
     for w in s.waiting {
         if (w.name == "key" || w.name == "held") && !press.ctrl && w.arg.split("\n")[0].split(" ").contains(press.key) { only = true }
+    }
+    // The widget that asked last gets a shortcut.
+    if !only {
+        for i in 0..s.waiting.len() {
+            let w = s.waiting[s.waiting.len() - 1 - i].clone()
+            let found = if w.name == "shortcut" { s.pressed_of(w.arg.split("\n"), press) } else { "" }
+            if found == "" { continue }
+            only = true
+            s.waiting.retain { x => x.id != w.id }
+            s.reply(w.id, .Ok(found))
+            break
+        }
     }
     if !s.held.contains(press.key) {
         s.held.push(press.key.clone())
@@ -509,7 +562,8 @@ fn Screen.do_click(mut s: Screen, spot: Spot, press: Press, x: u64, y: u64, coun
         },
         .Link => {
             let href = s.tree.attr(s.ui, node, "href") ?? ""
-            if href.starts_with("#") { s.go(href[1..].clone()) }
+            if href.starts_with("#") { s.go(Address { path: s.here().path, route: href[1..].clone() }) }
+            if href.starts_with("/") && !href.starts_with("//") && !s.waiting_for("path-change").is_empty() { s.go(Address { path: href.clone(), route: "" }) }
         }
         .Button => if (s.tree.attr(s.ui, node, "type") ?? "submit") == "submit" { s.submit(node) },
         .Summary => s.fold(s.tree.nodes[node].up),

@@ -1,0 +1,94 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// An app that has a server: pages with addresses of their own, requests, and shortcuts.
+/// `test/shop.mjs` works it in a browser.
+namespace shop
+
+struct Shop { path: str, said: str = "", searching: bool = false }
+
+enum Msg { At(str), Said(str), Search, Close }
+
+fn Shop.update(mut s: Shop, m: Msg) {
+    match m {
+        .At(path) => s.path = path.clone()
+        .Said(text) => s.said = text.clone()
+        .Search => s.searching = true
+        .Close => s.searching = false
+    }
+}
+
+/// The page's own shortcuts wait even while something else is open.
+fn shortcuts(mut ui: concur.Ui) -> Option<Msg> {
+    match ui.shortcut(["Mod+k", "?", "Alt+Shift+n"])? {
+        "Mod+k" => .Some(.Search)
+        "?" => .Some(.Said("Help"))
+        _ => go(mut ui, "/new")
+    }
+}
+
+fn go(mut ui: concur.Ui, to: str) -> Option<Msg> {
+    ui.visit(to)?
+    .Some(.At(to.clone()))
+}
+
+fn order(mut ui: concur.Ui) -> Option<Msg> {
+    ui.button("Order")?
+    let said = ui.orr { d =>
+        d.text("Ordering")
+        d.add { ui => ui.request(concur.Request { url: "/orders", body: "3 pears", headers: [concur.Header { name: "x-shop", value: "yes" }] }) }
+    }?
+    .Some(.Said(match said { .Ok(reply) => "${reply.status} ${reply.body}", .Err(_) => "no answer" }))
+}
+
+fn view(mut ui: concur.Ui, s: Shop) -> Option<Msg> {
+    ui.div { d =>
+        d.p { d => d.text("At ${s.path}") }
+        d.p { d => d.text("Said: ${s.said}") }
+        for to in ["/pears?ripe=1", "/apples", "/files/list.txt"] { d.a { d => d.href(to); d.text("to $to") } }
+        d.input { d => d.placeholder("Name") }
+        d.add { ui => order(mut ui) }
+        d.add { ui => shortcuts(mut ui) }
+        d.add { ui => .Some(.At(ui.path_change(s.path)?)) }
+        if s.path == "/held" { d.add { ui => let _ = ui.keys_held("ArrowUp", "")?; go(mut ui, "/apples") } }
+        if s.path == "/going" { d.add { ui => go(mut ui, "/gone") } }
+        if s.searching {
+            d.div { d =>
+                d.text("Search")
+                d.add { ui => let _ = ui.shortcut(["Escape", "?"])?; .Some(.Close) }
+            }
+        }
+    }
+}
+
+pub fn shop(mut ui: concur.Ui) -> Option<()> {
+    let path = ui.path()?
+    ui.tea(Shop { path }, { ui, s => view(mut ui, s) }, { s, move m => s.update(m) })
+}
+
+fn app(mut ui: concur.Ui, _: u64) -> Option<()> { shop(mut ui) }
+
+@export("concur")
+pub fn concur_entry(op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 { concur.serve(app, op, handle, n, data, mut out) }
+
+test "a request shows the reply, whatever its status is" {
+    let page = concur.Page.open(shop)
+    page.answer("path", "/")
+    page.click("Order")
+    assert page.waiting().contains("request {\"method\":\"POST\",\"url\":\"/orders\",\"headers\":[{\"name\":\"x-shop\",\"value\":\"yes\"}],\"body\":\"3 pears\"}")
+    page.answer_json("request", concur.Reply { status: 422, body: "Too many" })
+    assert page.text().contains("Said: 422 Too many")
+    page.click("Order")
+    page.fail_call("request", "offline")
+    assert page.text().contains("Said: no answer")
+}
+
+test "the page follows the path" {
+    let page = concur.Page.open(shop)
+    page.answer("path", "/going")
+    assert page.told() == ["visit /gone"]
+    assert page.text().contains("At /gone")
+    page.answer("path-change", "/apples")
+    assert page.text().contains("At /apples")
+}
