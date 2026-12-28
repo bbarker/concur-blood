@@ -713,7 +713,7 @@ Try answering the greeter using just the keyboard. Press Enter to submit your na
 
 The coffee panel is `30ch` wide, so it takes up 30 columns. Text wraps, blocks stack vertically, and lists and tables keep their structure. Give a button a `width` or `padding` and the entire box becomes clickable. A closed `details` shows just its `summary`, which you can use to toggle it open and shut.
 
-The terminal supports a subset of CSS. You can set colours and bold text, use `display: flex`, and control `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`. To pin something to a corner, combine `position: fixed` with `top`, `right`, `bottom` or `left`. Set these in `style` or pass a style sheet in the options.
+The terminal supports a subset of CSS. You can set colours and bold text, use `display: flex`, and control `width`, `height`, `border`, `padding`, `margin`, `gap`, `text-align` and `white-space`. To pin something to a corner, combine `position: fixed` with `top`, `right`, `bottom` or `left`. If such a box is taller than the screen, it scrolls, and `position: sticky; bottom: 0` keeps its last part in sight. Set these in `style` or pass a style sheet in the options.
 
 ```blood
 concur.terminal.Options { name: "todos", css: ".done { opacity: 0.5 } .board { white-space: pre }" }

@@ -34,8 +34,12 @@ struct Canvas {
     rules: Vec<Rule>
     /// The element that has the focus.
     focus: u64
-    /// The elements that can have the focus, in order, and the line each starts on.
-    stops: Vec<(Spot, u64)>
+    /// The elements that can have the focus, in order.
+    stops: Vec<Stop>
+    /// What is in front of the page shows where the focus is.
+    follow: bool
+    /// The lines of the element that stays at the bottom of what is laid out now.
+    foot: Option<(u64, u64)>
     /// Where the text cursor is.
     caret: Option<(u64, u64)>
     /// How wide the lines are in the text area that has the focus.
@@ -55,8 +59,29 @@ struct Canvas {
 @derive(Copy)
 struct Place { node: u64, x: u64, y: i64, wide: u64, tall: u64, front: bool = false }
 
+/// Something that can have the focus, from its first line to the one after its last. In front of the
+/// page both are `NOWHERE`.
+@derive(Copy)
+struct Stop { spot: Spot, from: u64, to: u64 }
+
 /// An element in front of the page. The lines count from the top of the screen.
-struct Front { x: u64, wide: u64, y: u64, tall: u64, cells: Vec<Cell> }
+struct Front {
+    node: u64
+    x: u64
+    wide: u64
+    y: u64
+    tall: u64
+    cells: Vec<Cell>
+    /// How far down it is scrolled, the most that is possible, and how many of its lines go along.
+    skip: u64
+    last: u64
+    view: u64
+}
+
+/// Something with a base line further down than its first line: its columns, how much further, and how
+/// many lines it takes.
+@derive(Copy)
+struct Piece { x: u64, right: u64, base: u64, tall: u64 }
 
 /// Where the next word goes.
 struct Pen {
@@ -66,6 +91,9 @@ struct Pen {
     y: u64
     /// How many lines the current one takes: a text area makes it more than one.
     tall: u64 = 1
+    /// On which of those the text is, and what on it brings its own text further down.
+    base: u64 = 0
+    pieces: Vec<Piece> = []
     /// There is something on the current line.
     begun: bool = false
     /// The last thing on the line was a button or a field.
@@ -83,7 +111,7 @@ struct Pen {
 }
 
 fn Canvas.new() -> Canvas {
-    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], caret: .None, area_wide: 1, tall: 0, fixed: [], fronts: [], caret_in_front: false, pictures: [] }
+    Canvas { width: 0, cells: [], odd: [], odd_at: Map.new(), rules: [], focus: NOWHERE, stops: [], follow: false, foot: .None, caret: .None, area_wide: 1, tall: 0, fixed: [], fronts: [], caret_in_front: false, pictures: [] }
 }
 
 fn Pen.new(x: u64, right: u64, y: u64, align: Align, dry: bool) -> Pen {
@@ -92,9 +120,10 @@ fn Pen.new(x: u64, right: u64, y: u64, align: Align, dry: bool) -> Pen {
 
 /// Lays out the whole page, for a screen of `height` lines. What is in front of the page isn't in
 /// the cells until [[Canvas.cover]].
-fn Canvas.lay(mut c: Canvas, ui: Ui, t: Tree, width: u64, height: u64, focus: u64) {
+fn Canvas.lay(mut c: Canvas, ui: Ui, t: Tree, width: u64, height: u64, focus: u64, follow: bool) {
     c.width = width
     c.focus = focus
+    c.follow = follow
     c.cells.clear()
     c.stops.clear()
     c.caret = .None
@@ -137,32 +166,62 @@ fn Canvas.front(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, height: u
     let stops = c.stops.len()
     let caret = std.mem.replace(mut c.caret, .None)
     let pictures = std.mem.replace(mut c.pictures, [])
+    c.foot = .None
     let (_, tall) = c.box_of(ui, t, node, tag, look, x, x + wide, 0, false)
     let edges_down = (look.top ?? 0) + (look.bottom ?? 0)
     let most = if height > edges_down { height - edges_down } else { 1 }
     let shown = if tall > most { most } else { tall }
     let y = between(look.top, look.bottom, shown, height, look.centered)
     // Where the focus is, if that is in here.
-    let line: u64 = 0
+    let focus: Option<(u64, u64)> = .None
     for i in stops..c.stops.len() {
-        if c.stops[i].0.node == c.focus { line = c.stops[i].1 }
-        c.stops[i].1 = NOWHERE
+        if c.stops[i].spot.node == c.focus { focus = .Some((c.stops[i].from, c.stops[i].to)) }
+        c.stops[i].from = NOWHERE
+        c.stops[i].to = NOWHERE
     }
-    if c.caret is .Some(at) { line = at.1 }
-    let skip = if tall == shown || line < shown / 2 { 0u64 } else if line - shown / 2 + shown > tall { tall - shown } else { line - shown / 2 }
+    if c.caret is .Some(at) { focus = .Some((at.1, at.1 + 1)) }
+    // If it is too tall, the border and the foot stay, and what is between them scrolls.
+    let edge: u64 = if look.border && shown > 2 { 1 } else { 0 }
+    let foot: u64 = 0
+    if c.foot is .Some(f) { if f.1 + edge + look.pad_y == tall { foot = tall - edge - f.0 } }
+    // Something has to be left that scrolls.
+    if foot * 3 > (shown - 2 * edge) * 2 { foot = 0 }
+    let view = shown - 2 * edge - foot
+    let all = tall - 2 * edge - foot
+    let last = if tall > shown { all - view } else { 0 }
+    let skip = if t.nodes[node].scrolled > last { last } else { t.nodes[node].scrolled }
+    if c.follow { if focus is .Some(f) { if f.0 >= edge && f.0 < edge + all {
+        let (from, to) = (f.0 - edge, f.1 - edge)
+        if to > skip + view { skip = if to > last + view { last } else { to - view } }
+        if from < skip { skip = from }
+    } } }
+    let below = tall - shown
     match c.caret {
         .Some(at) => {
             c.caret_in_front = true
-            c.caret = if at.1 >= skip && at.1 < skip + shown { .Some((at.0, at.1 - skip + y)) } else { .None }
+            let line = at.1
+            c.caret = if line < edge { .Some((at.0, line + y)) } else if line >= edge + all { .Some((at.0, line - below + y)) } else if line >= edge + skip && line < edge + skip + view { .Some((at.0, line - skip + y)) } else { .None }
         }
         .None => c.caret = caret,
     }
-    for p in c.pictures { pictures.push(Place { y: p.y - skip.to_i64() + y.to_i64(), front: true, ..p }) }
+    for p in c.pictures {
+        let up = if p.y >= (edge + all).to_i64() { below } else { skip }
+        pictures.push(Place { y: p.y - up.to_i64() + y.to_i64(), front: true, ..p })
+    }
     c.pictures = move pictures
     let cells: Vec<Cell> = []
-    for at in skip * c.width..(skip + shown) * c.width { cells.push(if at < c.cells.len() { c.cells[at] } else { BLANK }) }
+    for row in 0..shown {
+        let from = if row < edge { row } else if row < edge + view { row + skip } else { row + below }
+        for at in from * c.width..(from + 1) * c.width { cells.push(if at < c.cells.len() { c.cells[at] } else { BLANK }) }
+    }
+    if last > 0 && edge > 0 && x + wide <= c.width {
+        // A bar in the border says which part this is.
+        let size = if view * view / all > 0 { view * view / all } else { 1 }
+        let start = edge + (skip * (view - size) + last / 2) / last
+        for row in start..start + size { cells[row * c.width + x + wide - 1].glyph = 0x2588 }
+    }
     c.cells = move page
-    c.fronts.push(Front { x, wide, y, tall: shown, cells: move cells })
+    c.fronts.push(Front { node, x, wide, y, tall: shown, cells: move cells, skip, last, view })
 }
 
 /// Puts what is in front of the page over it, for a screen that shows the lines from `top` on.
@@ -218,12 +277,15 @@ fn Canvas.write(mut c: Canvas, text: str, move x: u64, y: u64, paint: Paint, nod
 /// Goes to the next line.
 fn Pen.next_line(mut pen: Pen, mut c: Canvas) {
     if pen.x > pen.widest { pen.widest = pen.x }
+    if pen.base > 0 { pen.sink(mut c) }
     if pen.align != .Left && !pen.dry && pen.x < pen.right {
         let room = pen.right - pen.x
         c.shift(pen.left, pen.right, pen.y, pen.y + pen.tall, if pen.align == .Center { room / 2 } else { room })
     }
     pen.y += pen.tall
     pen.tall = 1
+    pen.base = 0
+    pen.pieces.clear()
     pen.x = pen.left
     pen.begun = false
     pen.after_atom = false
@@ -232,6 +294,41 @@ fn Pen.next_line(mut pen: Pen, mut c: Canvas) {
 
 /// Ends the current line, if it was begun.
 fn Pen.end_line(mut pen: Pen, mut c: Canvas) { if pen.begun { pen.next_line(mut c) } }
+
+/// Brings everything on the current line down to one base line, as a browser does: a text next to a
+/// button with room around it is as far down as the text in the button.
+fn Pen.sink(mut pen: Pen, mut c: Canvas) {
+    let at = pen.left
+    let tall = pen.tall
+    for p in pen.pieces { if pen.base - p.base + p.tall > pen.tall { pen.tall = pen.base - p.base + p.tall } }
+    if pen.dry { return }
+    for p in pen.pieces {
+        // The texts are between the pieces, and are one line tall. So is a field, or it begins at the top.
+        c.lower(at, p.x, pen.y, tall, pen.base)
+        c.lower(p.x, p.right, pen.y, p.tall, pen.base - p.base)
+        at = p.right
+    }
+    c.lower(at, pen.x, pen.y, tall, pen.base)
+    for i in 0..c.stops.len() { if c.stops[i].from == pen.y && c.stops[i].to != NOWHERE { c.stops[i].to = pen.y + pen.tall } }
+}
+
+/// Moves what is on some lines, between two columns, down.
+fn Canvas.lower(mut c: Canvas, x: u64, right: u64, y: u64, tall: u64, by: u64) {
+    if by == 0 || x >= right { return }
+    let end = y + tall + by
+    while c.cells.len() < end * c.width { c.cells.push(BLANK) }
+    let stop = if right < c.width { right } else { c.width }
+    let row = end
+    while row > y {
+        row -= 1
+        for at in x..stop { c.cells[row * c.width + at] = if row >= y + by { c.cells[(row - by) * c.width + at] } else { BLANK } }
+    }
+    if c.caret is .Some(at) { if at.1 >= y && at.1 < y + tall && at.0 >= x && at.0 < right { c.caret = .Some((at.0, at.1 + by)) } }
+    for i in 0..c.pictures.len() {
+        let p = c.pictures[i]
+        if p.y >= y.to_i64() && p.y < (y + tall).to_i64() && p.x >= x && p.x < right { c.pictures[i].y = p.y + by.to_i64() }
+    }
+}
 
 /// Moves what is on some lines, between two columns, to the right.
 fn Canvas.shift(mut c: Canvas, left: u64, right: u64, from: u64, to: u64, by: u64) {
@@ -358,8 +455,10 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
         return
     }
     let tag = t.tag(ui, node)
-    if !pen.dry && can_focus(ui, t, node, tag) {
-        c.stops.push((t.spot(node), pen.y))
+    let stop = c.stops.len()
+    let stops = !pen.dry && can_focus(ui, t, node, tag)
+    if stops {
+        c.stops.push(Stop { spot: t.spot(node), from: pen.y, to: pen.y + 1 })
         if c.focus == node && look.display != .Atom { look.paint.bits ^= REVERSE }
     }
     let picture = stand_in(ui, t, node, tag)
@@ -379,7 +478,14 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
         let wide = c.width_in(look, sample.0, pen.right - pen.left)
         pen.make_room(mut c, wide)
         let (_, end) = if pen.dry { (wide, pen.y + sample.1) } else { c.box_of(ui, t, node, tag, look, pen.x, pen.x + wide, pen.y, false) }
-        if end - pen.y > pen.tall { pen.tall = end - pen.y }
+        let tall = end - pen.y
+        if tall > pen.tall { pen.tall = tall }
+        if stops { c.stops[stop] = Stop { spot: t.spot(node), from: pen.y, to: end } }
+        let base = base_of(look, tag, sized)
+        if base > 0 && base < tall {
+            pen.pieces.push(Piece { x: pen.x, right: pen.x + wide, base, tall })
+            if base > pen.base { pen.base = base }
+        }
         pen.x += wide
         pen.begun = true
         pen.any = true
@@ -393,11 +499,21 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
             c.width_in(look, wanted, room)
         }
         let (_, end) = c.box_of(ui, t, node, tag, look, pen.left, pen.left + wide, pen.y, pen.dry)
+        if stops { c.stops[stop] = Stop { spot: t.spot(node), from: pen.y, to: end } }
+        if look.sticky && look.bottom.is_some() && !pen.dry { c.foot = .Some((pen.y, end)) }
         if pen.left + wide > pen.widest { pen.widest = pen.left + wide }
         pen.y = end
         pen.below = look.below
         if wide > 0 { pen.any = true }
     }
+}
+
+/// How far down the first text is in something that is on a line with others.
+fn base_of(look: Look, tag: str, sized: bool) -> u64 {
+    // A picture stands on the line.
+    if sized { return look.height - 1 }
+    if tag == "button" || tag == "input" { return look.pad_y }
+    if tag == "select" || tag == "textarea" || tag == "progress" || tag == "meter" { 0 } else { look.pad_y + if look.border { 1u64 } else { 0u64 } }
 }
 
 /// The width something gets that would like to have `wanted`.
@@ -580,8 +696,10 @@ fn Canvas.side_by_side(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, x:
 /// One of several things next to each other.
 fn Canvas.piece(mut c: Canvas, ui: Ui, t: Tree, node: u64, move look: Look, x: u64, right: u64, y: u64, dry: bool) -> u64 {
     let tag = t.tag(ui, node)
-    if !dry && can_focus(ui, t, node, tag) {
-        c.stops.push((t.spot(node), y))
+    let stop = c.stops.len()
+    let stops = !dry && can_focus(ui, t, node, tag)
+    if stops {
+        c.stops.push(Stop { spot: t.spot(node), from: y, to: y + 1 })
         if c.focus == node && look.display != .Atom { look.paint.bits ^= REVERSE }
     }
     if !look.has_size() && stand_in(ui, t, node, tag) is .Some(label) {
@@ -590,7 +708,9 @@ fn Canvas.piece(mut c: Canvas, ui: Ui, t: Tree, node: u64, move look: Look, x: u
         pen.end_line(mut c)
         return pen.y
     }
-    c.box_of(ui, t, node, tag, look, x, right, y, dry).1
+    let end = c.box_of(ui, t, node, tag, look, x, right, y, dry).1
+    if stops { c.stops[stop].to = end }
+    end
 }
 
 /// A row of a table, or something above the rows, such as a caption.
@@ -660,15 +780,18 @@ fn Canvas.table(mut c: Canvas, ui: Ui, t: Tree, node: u64, look: Look, x: u64, r
         let at = x
         let col: u64 = 0
         let end = top
+        let middle: Vec<(u64, u64, u64)> = []
         for cell in line.cells {
             let wide = gap * (cell.1 - 1)
             for i in col..col + cell.1 { wide += widths[i] }
             let its = c.look_of(ui, t, cell.0, line.look)
             let bottom = c.piece(ui, t, cell.0, its, at, at + wide, top, dry)
             if bottom > end { end = bottom }
+            if its.middle { middle.push((at, at + wide, bottom)) }
             at += wide + gap
             col += cell.1
         }
+        if !dry { for m in middle { c.lower(m.0, m.1, top, m.2 - top, (end - m.2) / 2) } }
         if !dry { c.fill(x, used, top, end, line.look.paint, line.node) }
         top = end
     }

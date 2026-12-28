@@ -29,6 +29,8 @@ struct TreeNode {
     edited: bool = false
     /// Whether a checkbox is ticked.
     ticked: bool = false
+    /// How many lines an element in front of the page was scrolled down.
+    scrolled: u64 = 0
 }
 
 /// The root is node 0. It stands for the element that the app is in.

@@ -14,7 +14,12 @@
 ///
 /// `position: fixed` puts an element in front of the page, at the edges of the screen that `top`,
 /// `right`, `bottom`, `left` or `inset` name. With `margin: auto` it goes in the middle between
-/// two of them. If it is taller than the screen, it shows the part where the focus is.
+/// two of them. If it is taller than the screen, it scrolls, as with `overflow: auto` in a browser:
+/// its border stays, with a bar in it that says where one is. With `position: sticky; bottom: 0` the
+/// last part of it stays at the bottom, such as the buttons of a menu.
+///
+/// What is next to a button with `padding` is on the same line as its text. Cells of a table begin at
+/// the top, or are in the middle with `vertical-align: middle`.
 namespace concur
 
 /// The colours of CSS that have names.
@@ -75,19 +80,23 @@ struct Look {
     left: Option<u64>
     /// `margin: auto`.
     centered: bool
+    /// It stays at the bottom of what it is in, when that scrolls.
+    sticky: bool
+    /// `vertical-align: middle`.
+    middle: bool
 }
 
 const START: Look = Look {
     paint: PLAIN, pre: false, align: .Left, marker: true, display: .Block, width: .Auto, height: 0, border: false,
     border_color: 0, pad_x: 0, pad_y: 0, indent: 0, above: 0, below: 0, gap: 0, grow: false,
-    fixed: false, top: .None, right: .None, bottom: .None, left: .None, centered: false,
+    fixed: false, top: .None, right: .None, bottom: .None, left: .None, centered: false, sticky: false, middle: false,
 }
 
 /// How an element of this kind looks inside something that looks like `up`, before any styles.
 fn Look.of_tag(up: Look, tag: str) -> Look {
     let l = Look {
         display: .Inline, width: .Auto, height: 0, border: false, border_color: 0, pad_x: 0, pad_y: 0, indent: 0, above: 0,
-        below: 0, gap: 0, grow: false, fixed: false, top: .None, right: .None, bottom: .None, left: .None, centered: false, ..up
+        below: 0, gap: 0, grow: false, fixed: false, top: .None, right: .None, bottom: .None, left: .None, centered: false, sticky: false, middle: false, ..up
     }
     match tag {
         "div" | "p" | "section" | "header" | "footer" | "main" | "nav" | "article" | "aside" | "form" | "ul" | "ol"
@@ -188,7 +197,11 @@ fn Look.declare(mut l: Look, name: str, move value: str) {
             l.pad_x = cells_across(parts[if parts.len() > 1 { 1u64 } else { 0u64 }])
         }
         "padding-left" | "margin-left" => l.indent = cells_across(value),
-        "position" => l.fixed = value == "fixed",
+        "position" => {
+            l.fixed = value == "fixed"
+            l.sticky = value == "sticky"
+        }
+        "vertical-align" => l.middle = value == "middle",
         "top" => l.top = edge_of(value, true),
         "right" => l.right = edge_of(value, false),
         "bottom" => l.bottom = edge_of(value, true),
