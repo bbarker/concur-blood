@@ -1,0 +1,147 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// The Blood compiler and its interpreter behind a web page. `web/site/play.js` is the other side.
+///
+/// One module does two jobs. In a worker it holds the compiler: `play_pack` once, when the site is built,
+/// and then `play_open` and `play_build`. On the page itself it only holds programs that are compiled
+/// already, `play_start`, and calls them, `play_call`, in the way that `web/concur.js` calls an app.
+namespace play;
+
+/// The page's side: bytes in, bytes out.
+priv extern service Page {
+    /// The length of the message that this call is about.
+    fn wait() -> u32 = "play_wait"
+    /// Copies the message into `into`.
+    fn take(mut into: [u8]) = "play_take"
+    /// Sends an answer: 0 is what was asked for, 1 is a failure that isn't the program's fault, 2 is what is
+    /// wrong with the program.
+    fn give(kind: u32, bytes: [u8]) = "play_give"
+}
+
+priv fn next_bytes() -> Vec<u8> needs { Page } {
+    let buf = Vec.filled<u8>(Page.wait().to_u64(), 0)
+    Page.take(mut buf)
+    buf
+}
+
+priv fn say(kind: u32, text: str) needs { Page } { Page.give(kind, std.bytes.of_str(text)) }
+
+priv fn bytes_of(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_bytes(std.bytes.of_str(text))
+    out
+}
+
+/// A program in a message: the function to start at, and its files.
+priv struct Ask { entry: str, files: Vec<(str, str)> }
+
+/// The parts of `text` are apart by `\u{2}`, and a part is a path and a text apart by `\u{1}`. A part with
+/// no `\u{1}` in it is the function to start at.
+priv fn asks(text: str) -> Vec<Ask> {
+    let all: Vec<Ask> = [Ask { entry: "", files: [] }]
+    for part in text.split("\u{2}") {
+        match try part.split_once("\u{1}") {
+            .Ok(file) => all[all.len() - 1].files.push((file.before.clone(), file.after.clone()))
+            .Err(_) => all.push(Ask { entry: part.clone(), files: [] })
+        }
+    }
+    all
+}
+
+/// Run once, when the site is built. The message has the library's files, and then programs to build now, so
+/// that a visitor doesn't wait for what they share. The answer is what `play_open` starts from.
+@export("play_pack")
+pub fn pack() -> u32 {
+    provide { Page, std.sim.SimDisk } {
+        provide { std.sys.SimFs, std.sys.Process.Test } {
+            let all = asks(std.text.from_utf8_lossy(next_bytes().view_of()))
+            try {
+                let l = blood.play.load(all[0].files)?
+                for ask in all[1..] { let _ = blood.play.build(mut l, ask.entry, ask.files)? }
+                Page.give(0, blood.play.save(mut l)?)
+                0
+            } catch {
+                blood.play.Refusal { text } => { say(1, text); 1 }
+                blood.play.Mistakes { text } => { say(2, text); 1 }
+            }
+        }
+    }
+}
+
+/// What the worker holds between calls: boxes with its disk and its compiler.
+priv struct Held { disk: u64, compiler: u64 }
+
+/// Starts from what `play_pack` made, and answers what `play_build` takes, or 0.
+@export("play_open")
+pub fn open() -> u64 {
+    let disk = blood.play.new_disk()
+    provide { Page, blood.play.KeptDisk(disk) } {
+        provide { std.sys.SimFs, std.sys.Process.Test } {
+            let l = blood.play.restore(next_bytes()) catch { blood.play.Refusal { text } => { say(1, text); return 0 } }
+            std.hot.box_new(Held { disk, compiler: std.hot.box_new(move l) })
+        }
+    }
+}
+
+/// Builds the program in the message.
+@export("play_build")
+pub fn build(held: u64) {
+    let (disk, compiler) = std.hot.with_box_mut(held, |mut h: Held| { (h.disk, h.compiler) })
+    provide { Page, blood.play.KeptDisk(disk) } {
+        provide { std.sys.SimFs, std.sys.Process.Test } {
+            let all = asks(std.text.from_utf8_lossy(next_bytes().view_of()))
+            let ask = all[all.len() - 1]
+            let l = std.hot.box_take<blood.play.Loaded>(compiler)
+            let (kind, bytes): (u32, Vec<u8>) = try {
+                (0u32, blood.play.build(mut l, ask.entry, ask.files)?)
+            } catch {
+                blood.play.Refusal { text } => (1u32, bytes_of(text))
+                blood.play.Mistakes { text } => (2u32, bytes_of(text))
+            }
+            std.hot.box_put<blood.play.Loaded>(compiler, move l)
+            Page.give(kind, bytes)
+        }
+    }
+}
+
+/// Takes the program that `play_build` answered, and answers what `play_call` takes, or 0.
+@export("play_start")
+pub fn start() -> u64 {
+    provide { Page } {
+        let k = blood.play.program(next_bytes()) catch { blood.play.Refusal { text } => { say(1, text); return 0 } }
+        std.hot.box_new(move k)
+    }
+}
+
+/// What `concur.serve` is to an app, for one that is interpreted. When the program stops for good it says why,
+/// and answers 0.
+@export("play_call")
+pub fn call(program: u64, op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 {
+    provide { Page } {
+        let k = std.hot.box_take<blood.play.Program>(program)
+        let answer = try blood.play.call(mut k, [op.to_u64(), handle, n, out.len], data)
+        std.hot.box_put<blood.play.Program>(program, move k)
+        match answer {
+            // The first eight bytes are the number, and the rest goes into `out`.
+            .Ok(bytes) => {
+                let more = bytes.len() - 8
+                if more > 0 { let _ = std.slice.copy_bytes(mut out[0..more], bytes[8..]) }
+                std.bytes.load_u64_le(bytes.view_of(), 0)
+            }
+            .Err(blood.play.Refusal { text }) => { say(1, text); 0 }
+        }
+    }
+}
+
+/// Forgets a program.
+@export("play_stop")
+pub fn stop(program: u64) { let _ = std.hot.box_into_inner<blood.play.Program>(program) }
+
+/// How many steps the last call took, and how many cells the program has, in the upper half.
+@export("play_cost")
+pub fn cost(program: u64) -> u64 {
+    let (steps, cells) = std.hot.with_box_mut(program, |mut p: blood.play.Program| { blood.play.cost(p) })
+    cells << 32 | steps
+}

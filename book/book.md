@@ -1,8 +1,14 @@
 # Concur for Blood
 
+<!-- editing -->
+
 In Concur, you decide what each button returns when someone clicks it. A *Tea* button can return the string `"tea"`. A *+* button can return the next number on a counter. If all you need to know is that someone clicked *Next*, the button can return `()`.
 
 This book shows how to build user interfaces in [Blood](https://github.com/anomalyco/blood). You can run the examples right here on the page. The demos use the same Blood source files we compile and test.
+
+<!-- changeable -->
+You can also change them. Turn on the switch above, click *Edit* under a piece of code, make your change and click *Run*. The Blood compiler runs in your browser too.
+<!-- end changeable -->
 
 > Anupam Jain created Concur for Haskell and PureScript. This book follows the outline of his [Concur documentation](https://ajnsit.github.io/concur-documentation/). The prose, the Blood examples and any mistakes are ours.
 
@@ -126,9 +132,10 @@ Associativity gives us a useful refactoring. We can pull a run of consecutive st
 
 <!-- end aside -->
 
-A widget that only displays “Hello, sailor!” never finishes. We can give it the return type `Option<i64>` without ever choosing an integer. In fact, the same function works for any result type `A` that Concur can store.
+A widget that only displays “Hello, sailor!” never finishes. We can give it the return type `Option<i64>` without ever choosing an integer. In fact, the same function works for any result type `A` that Concur can store. Below, it sits next to our number picker, so `A` is `i64`.
 
 <!-- code: tour.never -->
+<!-- demo: tour.never -->
 
 The bounds on `A` let Concur keep a copy of a result. You'll usually only need to write them when a widget is generic over its result type.
 
@@ -259,9 +266,10 @@ If you know when to stop, use `loop_state`. Return `.Next(state)` for another ro
 
 ### Input and output
 
-Suppose we'd like to know which greeting people choose. We can ask the browser to write it to the console. From the widget's point of view, that's just another step.
+Suppose we'd like to know which greeting people choose. We can ask the browser to write it to the console. From the widget's point of view, that's just another step. Open the console to see the message arrive.
 
 <!-- code: effects.log -->
+<!-- demo: effects.log -->
 
 `log` finishes immediately. `delay` waits for a timer without drawing anything. Our egg timer displays a *Cancel* button while it waits. For the demo, we'll boil the egg for just three seconds.
 
@@ -302,6 +310,7 @@ In Haskell and PureScript, a waiting widget can hold on to the rest of the compu
 Consider the name field from the introduction. Once you've entered your name, what keeps the field from reappearing on the next run?
 
 <!-- code: questions.ask -->
+<!-- demo: questions.ask -->
 
 On the first run, `ui.text_field` draws a field and returns `.None`. The `?` sends us straight out of `ask_and_greet`. Type Ada and press Enter. This time the field returns `.Some("Ada")` and we reach `ui.text`. Concur compares the new view with the page and replaces the field with “Hello, Ada”.
 
@@ -327,9 +336,14 @@ Click *Knock* while the door is shut. Concur saves the button's result, `()`, fo
 
 The types differ, so the program stops with `a_widget_must_take_the_same_steps_every_time`. If both steps returned strings, Concur could silently reuse the wrong string. Imagine asking for a surname and getting the first name back.
 
+<!-- changeable -->
+To see the program stop, turn on [editing](#editing), click *Run* under that code, then *Knock*, then *Handle*.
+<!-- end changeable -->
+
 Replace `watch` with `with` to restart the widget whenever the door opens or closes. When the door opens, Concur has no saved result for the first step, so the name field appears.
 
 <!-- code: questions.right-steps -->
+<!-- demo: questions.door -->
 
 ### When a part finishes
 
@@ -409,6 +423,7 @@ Use a stable `u64` key that's unique within the list. A guest's ID works because
 Suppose the guest list has ten thousand rows. When you move the selection from Ada to Mary, only two rows need a new appearance. With `memo`, you give each view a name, a key and the input it depends on. If the input hasn't changed, Concur reuses the row and skips the closure.
 
 <!-- code: wires.memo -->
+<!-- demo: wires.memo -->
 
 We use `memo2` because a row depends on two inputs, the person and whether they're selected. Notice that we pass `is_chosen`. Passing `chosen` would invalidate every row whenever we picked a new guest.
 
@@ -430,6 +445,7 @@ When you click *Submit*, `.Done(now.clone())` ends the loop and returns the comp
 To collect several forms in turn, call `form` in a loop.
 
 <!-- code: design.forms-in-turn -->
+<!-- demo: design.in_turn -->
 
 Or give each person a form of their own on the same page and wait for them all with `all`.
 
@@ -439,12 +455,14 @@ Or give each person a form of their own on the same page and wait for them all w
 For a view that should keep running indefinitely, `tea` takes the initial model, the view and a function that updates the model in place.
 
 <!-- code: design.tea -->
+<!-- demo: design.tea -->
 
 ### Small parts
 
 Let's give our sailor a *Start over* button.
 
 <!-- code: design.in-one-piece -->
+<!-- demo: design.one_piece -->
 
 Suppose we want to display the previous greeting while the user chooses a new one. The loop currently discards the word after each round. Let's split the code into a widget that returns the chosen word and another that displays it.
 
@@ -492,6 +510,7 @@ Let's turn the greeter from the last chapter into a signal with `step`. Its valu
 To use this signal inside an ordinary widget, wrap it in `dyn_signal`. The resulting widget keeps running indefinitely.
 
 <!-- code: signals.dyn -->
+<!-- demo: signals.hello -->
 
 ### Showing things
 
@@ -578,13 +597,8 @@ To format a price, the browser needs both the amount in cents and the currency. 
 
 JavaScript receives JSON text and sends JSON text back. Here the browser handles the currency symbol and decimal places.
 
-```js
-price: (json) => {
-  const { cents, currency } = JSON.parse(json);
-  const format = new Intl.NumberFormat("en", { style: "currency", currency });
-  return JSON.stringify(format.format(cents / 100));
-}
-```
+<!-- code: book.js price -->
+<!-- demo: effects.price -->
 
 Blood can infer both types here. When you need to spell them out, put the reply type first, as in `ui.call_json<str, Price>("price", …)?`. If the reply has the wrong shape, `.Err` tells you where decoding failed. Use `ui.tell_json` for messages that need no reply and `page.answer_json` to supply a reply in a test.
 
@@ -608,6 +622,10 @@ You can also put a Blood widget inside a custom element. Call `mount` on a conta
 How do you test a three-second [egg timer](#input-and-output) without waiting three seconds? Open the widget on a `concur.Page`. You can click buttons, type into fields and inspect the result, all without starting a browser.
 
 <!-- code: effects.timer-test -->
+
+<!-- changeable -->
+With [editing](#editing) turned on, click *Run* to run the test on this page. Then change one of the texts it looks for and watch it fail.
+<!-- end changeable -->
 
 After the first click, `waiting` contains `"delay 3000"`. Clicking *Cancel* removes that request. The second time we start the timer, `page.answer("delay", "")` simulates the end of the three-second delay immediately.
 

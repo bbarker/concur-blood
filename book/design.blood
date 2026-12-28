@@ -75,6 +75,8 @@ fn elm_counter(mut ui: concur.Ui) -> Option<()> {
 }
 // end
 
+pub fn tea_demo(mut ui: concur.Ui) -> Option<()> { elm_counter(mut ui) }
+
 test "tea is view and update" {
     let page = concur.Page.open(elm_counter)
     page.click("+")
@@ -111,6 +113,8 @@ fn two_in_turn(mut ui: concur.Ui) -> Option<()> {
     ui.text("${describe(done[0])}, ${describe(done[1])}")
 }
 
+pub fn in_turn_demo(mut ui: concur.Ui) -> Option<()> { two_in_turn(mut ui) }
+
 test "forms in turn, and at once" {
     let page = concur.Page.open(two_in_turn)
     for name in ["Ada", "Grace"] {
@@ -141,6 +145,8 @@ fn greeter(mut ui: concur.Ui) -> Option<()> {
     }
 }
 // end
+
+pub fn one_piece_demo(mut ui: concur.Ui) -> Option<()> { greeter(mut ui) }
 
 // region: in-parts
 fn choose_greeting(mut ui: concur.Ui) -> Option<str> {

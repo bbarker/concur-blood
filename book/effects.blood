@@ -16,6 +16,8 @@ fn greeting_logged(mut ui: concur.Ui) -> Option<()> {
 }
 // end
 
+pub fn log_demo(mut ui: concur.Ui) -> Option<()> { greeting_logged(mut ui) }
+
 test "the choice is logged once" {
     let page = concur.Page.open(greeting_logged)
     page.click("Say hello")
@@ -125,11 +127,20 @@ fn price_tag(mut ui: concur.Ui, cents: u64, currency: str) -> Option<Result<str,
 }
 // end
 
+fn a_price(mut ui: concur.Ui) -> Option<()> {
+    ui.text(match price_tag(mut ui, 1999, "EUR")? {
+        .Ok(price) => "One pot of tea: $price",
+        .Err(problem) => "The browser refused: $problem",
+    })
+}
+
+pub fn price_demo(mut ui: concur.Ui) -> Option<()> { a_price(mut ui) }
+
 test "a price is asked for as JSON" {
-    let page = concur.Page.open { ui => ui.text(price_tag(mut ui, 1999, "EUR")?.ok() ?? "?") }
+    let page = concur.Page.open(a_price)
     assert page.waiting() == [r#"price {"cents":1999,"currency":"EUR"}"#]
     page.answer_json("price", "€19.99")
-    assert page.text() == "€19.99"
+    assert page.text() == "One pot of tea: €19.99"
 }
 
 pub fn fingerprint_demo(mut ui: concur.Ui) -> Option<()> { fingerprint(mut ui) }

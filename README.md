@@ -56,6 +56,7 @@ The book has more on [the monad](https://concur.bloodpkgs.org/#return-types) and
 | `terminal/` | the package `concur.terminal`, which runs an app in a terminal, alone or in front of something of your own |
 | `examples/`, `demos/` | the examples, and the programs that show them on the page and in a terminal |
 | `book/`, `web/site/` | the book and the rest of the site |
+| `play/` | what lets a reader [change the book's code](play/README.md) and run it |
 | `starter/` | a first web app and a first terminal app, to copy |
 | `bench/` | the benchmark and its results |
 | `CHANGES.md` | what is new in each version |
@@ -65,7 +66,7 @@ The book has more on [the monad](https://concur.bloodpkgs.org/#return-types) and
 You need Blood 0.0.25 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
 
 ```sh
-tools/build-site.sh                 # the site, into site/
+tools/build-site.sh                 # the site, into site/. PLAY=1: with code that readers can change
 python3 -m http.server -d site      # then open http://localhost:8000
 
 blood build terminal_demos.main -o build/demos
@@ -79,7 +80,7 @@ To use Concur in a project of your own, see [“Getting started”](https://conc
 ```sh
 blood test                          # the library, the examples and the book's code
 node test/examples.mjs chromium     # every example, with a real mouse and keyboard
-node test/book.mjs chromium         # every demo in the book, and the site's links
+node test/book.mjs chromium         # every demo in the book, its code, and the site's links
 node test/terminal.mjs              # the examples in a real terminal; needs tmux
 ```
 

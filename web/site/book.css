@@ -35,7 +35,43 @@
 .live .stage pre { margin: 0; overflow-wrap: normal; }
 #demo-wires-guests li div { display: inline; }
 .stage .pad { padding: 1.6rem 1rem; border: 1px dashed var(--soft); cursor: pointer; user-select: none; }
-.stage star-rating button { border: 0; background: none; color: var(--accent); font-size: 1.6rem; padding: 0 .1rem; margin: 0; min-width: 2rem; }
+/* The element may have another name, when the reader changed its code. */
+.stage button[aria-label$=" out of 5"] { border: 0; background: none; color: var(--accent); font-size: 1.6rem; padding: 0 .1rem; margin: 0; min-width: 2rem; }
+#demo-wires-memo { max-height: 12rem; }
+#demo-wires-memo li { cursor: pointer; }
+#demo-wires-memo .chosen { color: var(--strong); text-decoration: underline 2px var(--red); text-underline-offset: 4px; }
+
+/* The switch for changing the code. */
+.editing { margin: 1.2rem 0 1.6rem; padding: .7rem 1rem .75rem; border: 1px solid var(--line); background: var(--panel); }
+.editing label { display: inline-flex; align-items: center; gap: .6rem; color: var(--strong); cursor: pointer; }
+.editing p { margin: .35rem 0 0; color: var(--soft); font-size: .8rem; line-height: 1.5; }
+.editing input { appearance: none; flex: none; position: relative; width: 2.3rem; height: 1.25rem; margin: 0; border: 1px solid var(--soft); background: var(--code); cursor: pointer; }
+.editing input::after { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; aspect-ratio: 1; background: var(--soft); }
+.editing input:checked { border-color: var(--stamp); background: var(--stamp); }
+.editing input:checked::after { left: auto; right: 2px; background: #0a0a0a; }
+@media (forced-colors: active) { .editing input { appearance: auto; } .editing input::after { content: none; } }
+
+/* Code that the reader can change. The field is on top of the code, and shows only its caret. */
+.code { margin: 1rem 0; }
+.code pre { margin: 0; }
+.code.open pre { outline: 1px solid var(--soft); }
+.code.open pre:focus-within { outline: 2px solid var(--accent); }
+.sheet { display: grid; width: max-content; min-width: 100%; }
+.sheet > * { grid-area: 1 / 1; display: block; min-width: 0; width: 100%; margin: 0; padding: 0; border: 0; font: inherit; line-height: inherit; letter-spacing: inherit; tab-size: 4; white-space: pre; }
+.sheet textarea { background: none; color: transparent; caret-color: var(--strong); resize: none; overflow: hidden; outline: none; }
+.sheet textarea::selection { color: transparent; background: color-mix(in srgb, var(--stamp) 45%, transparent); }
+.tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .5rem; margin-top: .4rem; font-size: .82rem; line-height: 1.5; }
+.tools button { font: inherit; padding: .15em .7em; border: 1px solid var(--soft); background: var(--code); color: var(--ink); cursor: pointer; }
+.tools button:hover { border-color: var(--accent); }
+:is(.mistakes, .stage) .line { font: inherit; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tools [hidden] { display: none; }
+.status { color: var(--soft); }
+.status[data-kind=good] { color: var(--strong); }
+.status[data-kind=bad] { color: var(--accent); }
+.mistakes { list-style: none; margin: .5rem 0 0; padding: 0; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.mistakes li { margin: .3rem 0; }
+.mistakes .old { opacity: .6; }
+
 .wide { overflow-x: auto; margin: 1.2rem 0; }
 .wide table { border-collapse: collapse; width: 100%; font-size: .85rem; line-height: 1.5; }
 .wide th { text-align: left; color: var(--soft); font-weight: 600; }

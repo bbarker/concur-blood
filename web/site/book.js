@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Starts the demos of the book, and keeps the table of contents in step with the page.
-import { load } from "./concur.js";
+// Starts the demos of the book, lets the reader change their code, and keeps the table of contents in step with
+// the page.
+import { editable, load } from "./play.js";
 
 // region: digest
 const effects = {
@@ -14,6 +15,16 @@ const effects = {
   },
 };
 // end
+
+Object.assign(effects, {
+  // region: price
+  price: (json) => {
+    const { cents, currency } = JSON.parse(json);
+    const format = new Intl.NumberFormat("en", { style: "currency", currency });
+    return JSON.stringify(format.format(cents / 100));
+  },
+  // end
+});
 
 // region: stars
 customElements.define("star-rating", class extends HTMLElement {
@@ -48,6 +59,7 @@ try {
     mount(stage, { app: Number(stage.dataset.demo), effects, autofocus: false });
   }
   // end
+  editable(effects);
   document.documentElement.dataset.ready = "";
 } catch (error) {
   const problem = document.querySelector(".problem");

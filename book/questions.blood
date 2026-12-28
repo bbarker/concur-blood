@@ -12,6 +12,8 @@ fn ask_and_greet(mut ui: concur.Ui) -> Option<()> {
 }
 // end
 
+pub fn ask_demo(mut ui: concur.Ui) -> Option<()> { ask_and_greet(mut ui) }
+
 // region: ask-three
 fn guest_book(mut ui: concur.Ui) -> Option<()> {
     let names: Vec<str> = []
@@ -90,6 +92,12 @@ fn house(mut ui: concur.Ui, front: (mut concur.Ui, concur.Wire<bool>) -> Option<
 
 fn good_house(mut ui: concur.Ui) -> Option<()> { house(mut ui, door) }
 fn bad_house(mut ui: concur.Ui) -> Option<()> { house(mut ui, door_wrong) }
+
+pub fn door_demo(mut ui: concur.Ui) -> Option<()> { good_house(mut ui) }
+
+/// Stops for good when the handle is used at the wrong time, so it is not among the demos that share a
+/// module. The page runs it on its own.
+pub fn wrong_door_demo(mut ui: concur.Ui) -> Option<()> { bad_house(mut ui) }
 
 test "the right door can be opened after a knock" {
     let page = concur.Page.open(good_house)

@@ -1,0 +1,94 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// A program in Blood's interpreter that can be called again and again: what it put on its heap in
+/// one call is there in the next. This file is built as part of the compiler, whose interpreter it
+/// drives.
+namespace blood.eval;
+
+/// A heap of fewer cells than this isn't worth tidying.
+priv const TIDY_AT: u64 = 200_000
+
+pub struct Kept {
+    priv m: compiler.BirModule
+    priv index: Vec<Option<u32>>
+    priv entry: u32
+    priv heap: Heap
+    priv bc: ByteCode
+    priv clk: EvalClock
+    /// How many cells there may be before the next tidying.
+    priv tidy_at: u64 = TIDY_AT
+    /// Where the last call stood when it stopped for good, the innermost function first.
+    priv stopped: Vec<TraceFrame> = []
+}
+
+pub fn Kept.new(move m: compiler.BirModule) -> Kept fails { Gap } {
+    let entry = eval_module_entry(m)?
+    let index = eval_callees(m)
+    let bc = bc_new(m)
+    let clk = eval_clock(m, Budget { max_steps: 0 }, .Some(compiler.target_os_tag(compiler.LlvmTarget.X86_64Linux)), Reach {})
+    clk.rt.program = true
+    Kept { m: move m, index, entry, heap: heap_new(), bc, clk }
+}
+
+/// Calls the program's entry with `numbers` and then `data`, and answers the bytes it returns. After a
+/// `Trap` or a `Gap` the program is in no state to be called again.
+pub fn Kept.call(mut k: Kept, numbers: [u64], data: [u8], budget: Budget) -> Vec<u8> fails { Trap, Gap } {
+    let args: Vec<Val> = [.Bits { bits: n } for n in numbers]
+    let bytes: Vec<u8> = Vec.with_capacity(data.len)
+    bytes.push_bytes(data)
+    args.push(heap_put_bytes(mut k.heap, move bytes, data.len))
+    // The clock keeps the constants that were worked out, and counts each call's own cost.
+    k.clk.max = budget.max_steps
+    k.clk.steps = 0
+    k.clk.alloc_cap = budget.max_allocs
+    k.clk.allocs = 0
+    k.clk.bytes_max = budget.max_bytes
+    k.clk.bytes = 0
+    k.clk.heap_bytes = 0
+    k.clk.lent_bytes = 0
+    k.clk.frames = 0
+    heap_copies_bound(mut k.heap, budget)
+    let cap = TraceCapture { keep_frames: true }
+    let deadline = NoDeadline {}
+    let answer = try { eval_run_deadline(k.m, k.index, k.entry, args, mut k.heap, meta_hosts_empty(), mut cap, mut k.bc, mut k.clk, mut deadline)? } catch {
+        Trap { kind, func, steps, site, detail } => { k.stopped = move cap.frames; fail Trap { kind, func, steps, site, detail } }
+        Gap { what } => fail Gap { what }
+    }
+    let out = heap_read_bytes(k.heap, answer.value, 0, heap_buf_len(k.heap, answer.value)?)?
+    if k.heap.cells.len() > k.tidy_at { kept_tidy(mut k) }
+    out
+}
+
+/// The functions that a call was in when it stopped, the innermost first, each with the number of the
+/// expression where it stood.
+pub fn Kept.stopped_in(k: Kept) -> Vec<(u32, u32)> { [(f.func, f.origin) for f in k.stopped] }
+
+/// The name of a function, or nothing if the module doesn't have it.
+pub fn Kept.name_of(k: Kept, func: u32) -> str {
+    if func.to_u64() >= k.m.functions.len() { return "" }
+    let def = k.m.functions[func.to_u64()].def
+    let name = for n in k.m.names { if n.def == def { break n.name.clone() } } else { "" }
+    if !name.starts_with("sym:") { return name }
+    // `sym:hash:name`, or only `sym:hash`
+    let parts = name.split(":")
+    if parts.len() == 3 { parts[2].clone() } else { "" }
+}
+
+/// How many steps the last call took, and how many cells there are.
+pub fn Kept.cost(k: Kept) -> (u64, u64) { (k.clk.steps, k.heap.cells.len()) }
+
+/// Frees what the calls so far left behind. The interpreter only frees what the current call made, and
+/// between two calls nothing runs, so all that is alive hangs from the blocks of `rt_alloc`.
+priv fn kept_tidy(mut k: Kept) {
+    let start = heap_mark(heap_new())
+    let guard = heap_gc_enter(mut k.heap, k.clk, start)
+    let frame = eval_frame_with([], [], 0, 0)
+    let stack: Vec<EvalResume> = []
+    let fibers = Fibers {}
+    heap_gc_collect(mut k.heap, mut k.clk, mut frame, mut stack, mut fibers)
+    heap_gc_leave(mut k.heap, guard)
+    let twice = k.heap.cells.len() * 2
+    k.tidy_at = if twice > TIDY_AT { twice } else { TIDY_AT }
+}

@@ -6,64 +6,94 @@
 //
 //     node tools/build-book.mjs [output]
 //
-// Markdown, or as much of it as the book uses, and five notes of its own, each on a line by itself:
+// When tools/build-play.sh has put a compiler into play/, next to the page, the reader can change the code.
+// Then this also writes play/code.json, which has all of it.
+//
+// Markdown, or as much of it as the book uses, and seven notes of its own, each on a line by itself:
 //
 //     <!-- code: tour.sailor -->       the region `sailor` of book/tour.blood
 //     <!-- code: book.js mount -->     the region `mount` of web/site/book.js
 //     <!-- file: starter/hello.blood --> a whole file
 //     <!-- demo: tour.hello -->        a place where book.tour.hello_demo runs
 //     <!-- aside: Title -->            a box for functional programmers, up to <!-- end aside -->
+//     <!-- changeable -->              up to <!-- end changeable -->, a text about changing the code
+//     <!-- editing -->                 the switch that lets the reader change it
 //
 // A region goes from `// region: name` to `// end`. {{REPO_URL}} in the text becomes the variable
 // REPO_URL. Whatever cannot be found stops the build.
 import fs from "node:fs";
 import path from "node:path";
+import { demos, files, pieces, start } from "./book-code.mjs";
 import { escape, highlight } from "../web/site/highlight.js";
 
 const root = path.join(import.meta.dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const REPO_URL = process.env.REPO_URL || "https://github.com/OWNER/concur-blood";
+const output = process.argv[2] ?? path.join(root, "site/index.html");
+const compiler = path.join(path.dirname(output), "play/play.json");
+const changeable = fs.existsSync(compiler);
 const problems = [];
 
 // ---- Code and demos --------------------------------------------------------------------------
 
+/// The pieces of code by the name that the notes use.
 const regions = new Map();
-for (const file of fs.readdirSync(path.join(root, "book")).filter((f) => f.endsWith(".blood"))) takeRegions(`book/${file}`, file.replace(".blood", "."));
-takeRegions("web/site/book.js", "book.js ");
-
-function takeRegions(file, prefix) {
-  let name;
-  let lines;
-  for (const line of read(file).split("\n")) {
-    const start = line.match(/^\s*\/\/ region: (\S+)$/);
-    if (start && name) throw new Error(`${file}: region ${name} has no end`);
-    if (start) [name, lines] = [prefix + start[1], []];
-    else if (name && /^\s*\/\/ end$/.test(line)) {
-      if (regions.has(name)) throw new Error(`${file}: there are two regions called ${name}`);
-      regions.set(name, { code: lines.join("\n"), used: false });
-      name = undefined;
-    } else if (name) lines.push(line);
-  }
-  if (name) throw new Error(`${file}: region ${name} has no end`);
+for (const [book, { pieces }] of files) for (const [name, piece] of Object.entries(pieces)) regions.set(`${book}.${name}`, { ...piece, name: `${book}.${name}` });
+/// Of the page's own JavaScript, what the reader can change too: which demo shows it, and what it makes.
+const scripts = { digest: ["effects.fingerprint", "effects"], price: ["effects.price", "effect"], stars: ["interop.stars", "element"] };
+for (const [name, piece] of Object.entries(pieces("web/site/book.js"))) {
+  const [demo, script] = scripts[name] ?? [];
+  regions.set(`book.js ${name}`, { ...piece, name: `js.${name}`, demos: demo ? [demo] : [], script });
 }
-
-const demos = new Map([...read("demos/demos.blood").matchAll(/^\s*(\d+) => book\.(\w+\.\w+)_demo\(/gm)].map(([, app, name]) => [name, { app, used: false }]));
 
 function code(name) {
   const region = regions.get(name);
   if (!region) { problems.push(`no region is called “${name}”`); return ""; }
   region.used = true;
-  return block(region.code);
+  const edge = Math.min(...region.code.split("\n").filter((line) => line).map((line) => line.match(/^ */)[0].length));
+  const html = block(region.code.split("\n").map((line) => line.slice(edge)).join("\n"));
+  if (!changeable || !region.demos.length && !region.tests) return html;
+  return `<div class="code" data-piece="${region.name}" data-demos="${region.demos.join(" ")}"${region.tests ? " data-tests" : ""}${region.script ? ` data-script="${region.script}"` : ""}>${html}</div>`;
+}
+
+/// The stage of a demo is the one that follows the code under the same heading. Code without one gets a stage
+/// when the reader runs it. The first program has the stage of the same program in the tour.
+function pair(html) {
+  let open = [];
+  const found = [];
+  for (const [, heading, names, stage] of html.matchAll(/(<h[1-4] )|<div class="code" data-piece="[^"]*" data-demos="([^"]*)"|<div class="stage" id="demo-([\w-]+)"/g)) {
+    if (heading) open = [];
+    else if (stage) open = open.filter((piece) => {
+      const demo = piece.demos.find((name) => (name === "starter.hello" ? "tour.say_hello" : name).replace(/\W/g, "-") === stage);
+      if (demo) Object.assign(piece, { demo, stage });
+      return !demo;
+    });
+    else { const piece = { demos: names ? names.split(" ") : [] }; found.push(piece); open.push(piece); }
+  }
+  return html.replace(/<div class="code" data-piece="[^"]*"/g, (start) => {
+    const { demos, demo = demos[0], stage } = found.shift();
+    return `${start}${demo ? ` data-shows="${demo}"` : ""}${stage ? ` data-stage="demo-${stage}"` : ""}`;
+  });
+}
+
+/// The switch, and what it costs to use what it turns on.
+function editing() {
+  if (!changeable) return "";
+  const size = Object.values(JSON.parse(fs.readFileSync(compiler, "utf8"))).reduce((sum, part) => sum + part.size, 0);
+  return `<div class="editing" id="editing"><label><input type="checkbox" role="switch" autocomplete="off" aria-describedby="editing-cost"> Edit the examples</label>
+<p id="editing-cost">The first time you click Run, your browser downloads the Blood compiler (${Math.round(size / 1e6)} MB). The page then uses about 1 GB of memory, which can be too much for a phone.</p></div>`;
 }
 
 const block = (text, lang = "blood") => `<pre tabindex="0"><code>${lang === "sh" || lang === "text" ? escape(text) : highlight(text)}</code></pre>`;
 
+const shown = new Set();
+
 function demo(name) {
-  const found = demos.get(name);
-  if (!found) { problems.push(`no demo is called “${name}”`); return ""; }
-  if (found.used) problems.push(`the demo “${name}” is shown twice`);
-  found.used = true;
-  return `<figure class="live"><figcaption>Try it</figcaption><div class="stage" id="demo-${name.replace(/\W/g, "-")}" data-demo="${found.app}"></div></figure>`;
+  const app = demos.get(name);
+  if (!app) { problems.push(`no demo is called “${name}”`); return ""; }
+  if (shown.has(name)) problems.push(`the demo “${name}” is shown twice`);
+  shown.add(name);
+  return `<figure class="live"><figcaption>Try it</figcaption><div class="stage" id="demo-${name.replace(/\W/g, "-")}" data-demo="${app}"></div></figure>`;
 }
 
 // ---- Markdown --------------------------------------------------------------------------------
@@ -122,9 +152,17 @@ function render(text) {
       while (i < lines.length && lines[i] !== "<!-- end aside -->") i++;
       if (i === lines.length) throw new Error(`the aside at line ${from} has no end`);
       out.push(aside(m[1], lines.slice(from, i++).join("\n")));
+    } else if (line === "<!-- changeable -->") {
+      const from = ++i;
+      while (i < lines.length && lines[i] !== "<!-- end changeable -->") i++;
+      if (i === lines.length) throw new Error(`the changeable text at line ${from} has no end`);
+      const about = render(lines.slice(from, i++).join("\n"));
+      if (changeable) out.push(about);
     } else if (line.startsWith("<!--")) {
       if ((m = line.match(/^<!-- code: (.+?) -->$/))) out.push(code(m[1]));
       else if ((m = line.match(/^<!-- demo: (\S+) -->$/))) out.push(demo(m[1]));
+      else if (line === "<!-- editing -->") out.push(editing());
+      else if (line === "<!-- file: starter/hello.blood -->") out.push(code("starter.hello"));
       else if ((m = line.match(/^<!-- file: (\S+) -->$/))) out.push(block(read(m[1]).trimEnd()));
       else if (/^<!-- \w+ -->$/.test(line)) out.push(line);
       else problems.push(`line ${i + 1} is not a note this book knows: ${line}`);
@@ -169,11 +207,11 @@ function contents() {
   return `<ul>${html}${open ? "</ul></li>" : ""}</ul>`.replaceAll("<ul></ul>", "");
 }
 
-const body = render(read("book/book.md").replaceAll("{{REPO_URL}}", REPO_URL));
+const body = pair(render(read("book/book.md").replaceAll("{{REPO_URL}}", REPO_URL)));
 const ids = new Set([...body.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
 for (const [, id] of body.matchAll(/href="#([^"]+)"/g)) if (!ids.has(id)) problems.push(`a link goes to #${id}, which is not there`);
 for (const [name, { used }] of regions) if (!used) problems.push(`the region “${name}” is not used`);
-for (const [name, { used }] of demos) if (!used) problems.push(`the demo “${name}” is not used`);
+for (const name of demos.keys()) if (!shown.has(name)) problems.push(`the demo “${name}” is not used`);
 if (problems.length) {
   console.error(`The book cannot be built:\n  ${problems.join("\n  ")}`);
   process.exit(1);
@@ -210,7 +248,15 @@ ${body}
 </body>
 </html>
 `;
-const output = process.argv[2] ?? path.join(root, "site/index.html");
 fs.mkdirSync(path.dirname(output), { recursive: true });
 fs.writeFileSync(output, page);
-console.log(`${path.relative(process.cwd(), output)}: ${headings.length} headings, ${regions.size} pieces of code, ${demos.size} demos`);
+if (changeable) writeCode();
+
+/// What play.js needs to make a program out of a changed piece: the files, and how to start each demo.
+function writeCode() {
+  const starts = Object.fromEntries(["", ...[...files.values()].flatMap(({ pieces }) => Object.values(pieces).flatMap(({ demos }) => demos))].map((name) => [name, start(name)]));
+  const forThePage = Object.fromEntries([...files].map(([book, { pieces, ...file }]) =>
+    [book, { ...file, pieces: Object.fromEntries(Object.entries(pieces).map(([name, { from, to }]) => [name, { from, to }])) }]));
+  fs.writeFileSync(path.join(path.dirname(output), "play/code.json"), JSON.stringify({ files: forThePage, starts }));
+}
+console.log(`${path.relative(process.cwd(), output)}: ${headings.length} headings, ${demos.size} demos, ${body.match(/<pre/g).length} pieces of code, ${body.match(/<div class="code"/g)?.length ?? 0} of them to change`);

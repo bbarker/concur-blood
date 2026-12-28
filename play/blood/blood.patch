@@ -1,0 +1,72 @@
+diff --git a/compiler/drive/qv2/evidence.blood b/compiler/drive/qv2/evidence.blood
+index f01e13e..7207679 100644
+--- a/compiler/drive/qv2/evidence.blood
++++ b/compiler/drive/qv2/evidence.blood
+@@ -1225,3 +1225,17 @@ priv fn qv2_mkdir(mut disk: blood.drive_core.Disk, dir: str) {
+         _ => Result<bool, bool>.Err { error: true }
+     }
+ }
++
++/// What `blood check` prints for sources that didn't load, for a program that has the compiler inside it.
++fn embedded_refusal(fault: ImportFault, delta: blood.ingest.IngestDelta) -> str {
++    if fault is .Rejected(rows) {
++        let sorted: Vec<blood.ingest.LocatedFault> = [rows[row.index].clone() for row in qv2_sort_rejected(rows, delta)]
++        return qv2_import_text(.Rejected(move sorted), delta, .Compact)
++    }
++    qv2_import_text(fault, delta, .Compact)
++}
++
++/// The same for what a check found.
++fn embedded_verdict(issues: [blood.query.QueryIssue], contexts: Map<blood_core.DefId, blood.diag.DiagSpanContext>) -> str {
++    qv2_render_verdict(issues, .Compact, "check", contexts).text
++}
+diff --git a/compiler/package.blood b/compiler/package.blood
+index ec9bc1a..f6c0d3c 100644
+--- a/compiler/package.blood
++++ b/compiler/package.blood
+@@ -118,6 +118,7 @@ Package {
+         Batch { name: "diag-render", include: ["compiler/diag/*.blood"], exclude: ["compiler/*_tests.blood"] }
+         Batch { name: "lsp", include: ["compiler/lsp/*.blood"], exclude: ["compiler/*_tests.blood"] }
+         Batch { name: "drive", include: ["compiler/drive/*.blood"], exclude: ["compiler/drive/labels/*.blood", "compiler/*_tests.blood"] }
++        Batch { name: "play", include: ["compiler/play/*.blood"], exclude: ["compiler/*_tests.blood"] }
+         Batch { name: "rewrite-tests", marks: [.Test, .Leaf], include: ["compiler/rewrite/*_tests.blood"] }
+         Batch { name: "find-tests", marks: [.Test, .Leaf], include: ["compiler/find/*_tests.blood"] }
+         Batch { name: "resolve-group-tests", marks: [.Test, .Leaf], include: ["compiler/resolve/resolve_fixture_tests.blood"] }
+diff --git a/compiler/query/log.blood b/compiler/query/log.blood
+index a978119..ee2e902 100644
+--- a/compiler/query/log.blood
++++ b/compiler/query/log.blood
+@@ -1255,7 +1255,8 @@ fn append_raw(fd: std.os.Fd, mut end: u64, origin: u64, bytes: [u8], plain: u64)
+ }
+ 
+ /// Below this a block is stored raw: zstd framing costs more than the bytes it saves.
+-const COMPRESS_MIN: u64 = 512
++// Nothing is this large: a page gets all of it compressed at once.
++const COMPRESS_MIN: u64 = 1 << 40
+ /// Amortize pool startup only across a flush holding at least this many blocks.
+ const COMPRESS_PARALLEL_MIN: u64 = 8
+ /// Bound one flush: the pending queue holds at most this many blocks (and their bytes) at a time,
+diff --git a/compiler/query/session/snapshot_wire.blood b/compiler/query/session/snapshot_wire.blood
+index 64d899d..aafa1b6 100644
+--- a/compiler/query/session/snapshot_wire.blood
++++ b/compiler/query/session/snapshot_wire.blood
+@@ -14,7 +14,7 @@ priv const CLOSE_MEMO_MAX_UNITS: u64 = 4096u64
+ priv const CLOSE_MEMO_MAX_ENTRIES: u64 = 8u64
+ priv const CLOSE_FRAME_HEADER: u64 = 9u64
+ priv const CLOSE_FRAME_TRAILER: u64 = 32u64
+-priv const CLOSE_FRAME_COMPRESS_MIN: u64 = 1024u64
++priv const CLOSE_FRAME_COMPRESS_MIN: u64 = 1 << 40
+ priv const CLOSE_READ_PREALLOC_CAP: u64 = 16_777_216u64
+ priv const CLOSE_MANIFEST_TAG: str = "b2.query.close-manifest.v1"
+ priv const CLOSE_TAIL_TAG: str = "b2.query.close-tail.v1"
+diff --git a/workspace.blood b/workspace.blood
+index 2c2c0b0..bd80368 100644
+--- a/workspace.blood
++++ b/workspace.blood
+@@ -1,5 +1,5 @@
+ /// The packages a bare command sees. Each member holds a `package.blood`; `pkg/**` matches
+ /// recursively and `apps/*` matches one directory level. `std` stays first: the standard library loads before every other member.
+ Workspace {
+-    members: ["std", "compiler", "pkg/**", "docs", "apps/*", "bench/compress", "bench/everyday/etl", "bench/everyday/todobackend", "bench/everyday/webhook-hub", "bench/ui", "bench/wasm/resolver-probe"]
++    members: ["std", "compiler", "pkg/**", "docs", "apps/*", "bench/compress", "bench/everyday/etl", "bench/everyday/todobackend", "bench/everyday/webhook-hub", "bench/ui", "bench/wasm/resolver-probe", "play"]
+ }

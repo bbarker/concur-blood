@@ -269,6 +269,8 @@ fn choosing(mut ui: concur.Ui) -> Option<()> {
     ui.forever(0u64) { ui, chosen => register(mut ui, people, chosen) }
 }
 
+pub fn memo_demo(mut ui: concur.Ui) -> Option<()> { choosing(mut ui) }
+
 test "memo rows are drawn again when what they see changes" {
     let page = concur.Page.open(choosing)
     page.click("Guest 7")

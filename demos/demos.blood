@@ -91,6 +91,16 @@ fn app(mut ui: concur.Ui, which: u64) -> Option<()> {
         134 => book.questions.order_demo(mut ui),
         135 => book.terminal.panel_demo(mut ui),
         136 => book.tour.distribute_demo(mut ui),
+        137 => book.tour.never_demo(mut ui),
+        138 => book.effects.log_demo(mut ui),
+        139 => book.effects.price_demo(mut ui),
+        140 => book.questions.ask_demo(mut ui),
+        141 => book.questions.door_demo(mut ui),
+        142 => book.wires.memo_demo(mut ui),
+        143 => book.design.in_turn_demo(mut ui),
+        144 => book.design.tea_demo(mut ui),
+        145 => book.design.one_piece_demo(mut ui),
+        146 => book.signals.hello_demo(mut ui),
         _ => ui.text("There is no such demo."),
     }
 }

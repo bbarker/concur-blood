@@ -32,6 +32,8 @@ fn hello_widget(mut ui: concur.Ui) -> Option<()> {
 }
 // end
 
+pub fn hello_demo(mut ui: concur.Ui) -> Option<()> { hello_widget(mut ui) }
+
 test "a signal on a page" {
     let page = concur.Page.open(hello_widget)
     page.click("Say hello")

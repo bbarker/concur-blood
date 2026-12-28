@@ -5,7 +5,8 @@ The version is in `concur/package.blood`. `concur.terminal` always has the same 
 ## Not released yet
 
 - **Long lists of `memo` rows:** a list in another order is shown without running the views of all its rows again, two rows that change places cost less, and a long list that is gone no longer slows down later events.
-- **In a browser:** a click far down a long list finds its place faster.
+- **In a browser:** a click far down a long list finds its place faster. `load` in `concur.js` also takes an app that is there already, as an object with its exports.
+- **The book:** turn on editing at the top, and you can change most of the code on the page and run it. The Blood compiler works in your browser.
 
 ## 0.1.1
 

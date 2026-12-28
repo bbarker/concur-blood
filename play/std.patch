@@ -1,0 +1,124 @@
+diff -ru a/std/hot.blood b/std/hot.blood
+--- a/std/hot.blood
++++ b/std/hot.blood
+@@ -171,15 +171,7 @@
+ /// constants or code. No thread crossing is permitted (use [`box_new_shared`] for `Portable`
+ /// cross-thread C-ABI handles).
+ @overflow(trap)
+-pub fn box_new<T: std.Storable>(move value: T) -> u64 {
+-    match box_alloc_and_publish<T>(move value, false) {
+-        .Ok(handle) => handle,
+-        .Err(_) => {
+-            hot_check(false)
+-            0u64
+-        },
+-    }
+-}
++pub fn box_new<T: std.Storable>(move value: T) -> u64 { kept_new<T>(move value) }
+ 
+ /// Non-trapping [`box_new`]: `.Ok` carries the same thread-pinned, generation-tagged handle, and a
+ /// full slot table — or a refused cell allocation — answers `.Err` with the unconsumed value instead
+@@ -232,27 +224,16 @@
+ /// scoped access. Invalid, stale, wrong-type, wrong-thread, corrupted, and already-taken handles trap.
+ @overflow(trap)
+ pub fn box_take<T: std.Storable + ?Discard>(raw: u64) -> T {
+-    let align = std.mem.align_of<T>()
+-    let size = std.mem.size_of<T>()
+-    let off = hot_off_for(align)
+-    let ptr = std.rt.hot_slot_claim(raw, 1u64, off, size, align, hot_box_tag<T>())
+-    hot_check(ptr != 0u64)
+-    let value: T = std.rt.cell_load_at<T>(ptr + off)
+-    std.rt.hot_slot_mark_taken(raw)
+-    value
++    let .Some(value) = kept_take<T>(raw) else { hot_check(false); return box_take<T>(raw) }
++    move value
+ }
+ 
+ /// Restore the taken value, then mark the box idle. Invalid, stale, wrong-type, wrong-thread,
+ /// corrupted, and put-without-take handles trap.
+ @overflow(trap)
+ pub fn box_put<T: std.Storable + ?Discard>(raw: u64, move value: T) {
+-    let align = std.mem.align_of<T>()
+-    let size = std.mem.size_of<T>()
+-    let off = hot_off_for(align)
+-    let ptr = std.rt.hot_slot_claim(raw, 2u64, off, size, align, hot_box_tag<T>())
+-    hot_check(ptr != 0u64)
+-    std.rt.cell_store_at<T>(ptr + off, move value)
+-    std.rt.hot_slot_finish_put(raw)
++    std.rt.cell_store_at<T>(raw + 16u64, move value)
++    std.rt.cell_store_at<u64>(raw + 8u64, 1u64)
+ }
+ 
+ /// Non-trapping [`box_take`]: leases the value out and leaves the handle TAKEN until
+@@ -261,16 +242,7 @@
+ /// a `--cdylib` entry point that must do capability work between the take and the put:
+ /// `try_with_box*` owns no capabilities of its own, so a closure it runs cannot reach a service.
+ @overflow(trap)
+-pub fn try_box_take<T: std.Storable + ?Discard>(raw: u64) -> Option<T> {
+-    let align = std.mem.align_of<T>()
+-    let size = std.mem.size_of<T>()
+-    let off = hot_off_for(align)
+-    let ptr = std.rt.hot_slot_claim(raw, 1u64, off, size, align, hot_box_tag<T>())
+-    if ptr == 0u64 { return Option<T>.None }
+-    let value: T = std.rt.cell_load_at<T>(ptr + off)
+-    std.rt.hot_slot_mark_taken(raw)
+-    Option<T>.Some(value)
+-}
++pub fn try_box_take<T: std.Storable + ?Discard>(raw: u64) -> Option<T> { kept_take<T>(raw) }
+ 
+ /// Non-trapping [`box_put`]: restores a value leased by [`try_box_take`] on the same handle and
+ /// answers `.None` once it stored it. A handle that is not TAKEN or no longer matches it answers
+@@ -627,14 +599,7 @@
+ /// the slot (or retire it once its 20-bit generation is spent), and return `T` directly (eliminating dummy replacement values before `box_drop`).
+ /// Invalid, stale, wrong-type, wrong-thread, corrupted, and currently-taken handles trap.
+ @overflow(trap)
+-pub fn box_into_inner<T: std.Storable + ?Discard>(raw: u64) -> T {
+-    let align = std.mem.align_of<T>()
+-    let size = std.mem.size_of<T>()
+-    let off = hot_off_for(align)
+-    let ptr = std.rt.hot_slot_claim(raw, 1u64, off, size, align, hot_box_tag<T>())
+-    hot_check(ptr != 0u64)
+-    box_destroy_claimed<T>(raw, ptr, off)
+-}
++pub fn box_into_inner<T: std.Storable + ?Discard>(raw: u64) -> T { box_take<T>(raw) }
+ 
+ /// Non-trapping counterpart to [`box_into_inner`]: returns `Option.None` instead of trapping when
+ /// `raw` is null, unmapped/invalid, stale, currently taken/dropped, owned by another thread,
+@@ -712,3 +677,18 @@
+     }
+     std.rt.atomic_load_at<u64>(std.rt.root_at(std.rt.ROOT_HOT_TBL_BASE), std.sync.Ordering.Acquire)
+ }
++
++/// A box for the interpreter, which has no memory to map: which type it is, whether it is full, and the value.
++priv fn kept_new<T: std.Storable + ?Discard>(move value: T) -> u64 {
++    let at = std.rt.cell_alloc_aligned(24u64, 8u64)
++    std.rt.cell_store_at<u64>(at, hot_type_id_lo<T>())
++    std.rt.cell_store_at<u64>(at + 8u64, 1u64)
++    std.rt.cell_store_at<T>(at + 16u64, move value)
++    at
++}
++
++priv fn kept_take<T: std.Storable + ?Discard>(raw: u64) -> Option<T> {
++    if raw == 0u64 || std.rt.cell_load_at<u64>(raw) != hot_type_id_lo<T>() || std.rt.cell_load_at<u64>(raw + 8u64) == 0u64 { return Option<T>.None }
++    std.rt.cell_store_at<u64>(raw + 8u64, 0u64)
++    Option<T>.Some(std.rt.cell_load_at<T>(raw + 16u64))
++}
+diff -ru a/std/rt/str.blood b/std/rt/str.blood
+--- a/std/rt/str.blood
++++ b/std/rt/str.blood
+@@ -633,14 +633,7 @@
+ @inline
+ @overflow(wrap)
+ pub fn str_clear(mut s: str) {
+-    let cell: std.sync.Atomic<[u64; 3]> = std.sync.Atomic.new<[u64; 3]>([0u64, 0u64, 0u64]);
+-    let place: u64 = atomic_addr<[u64; 3]>(cell);
+-    cell_store_at<str>(place, move s);
+-    let cap: u64 = rt_load_u64(place, STR_CAP * 8u64);
+-    s = if cap.to_i64() > 0i64 {
+-        rt_str_from_parts(rt_load_u64(place, STR_DATA * 8u64), 0u64, cap)
+-    } else { "" };
+-    let _ = cell.into_inner()
++    s = ""
+ }
+ 
+ /// Ensures `s` can hold at least `spare` additional bytes without reallocating, keeping its

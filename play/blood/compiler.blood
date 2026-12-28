@@ -1,0 +1,313 @@
+// This file comes from blood-repl's `blood-wasm/blood/compiler.blood`, and is under its licence, which is
+// in THIRD-PARTY.md: Copyright (c) 2026 sigmaSd, MIT License.
+
+/// The compiler as a library: source text in, a linked program out, no disk. This file is built as part of
+/// the compiler.
+namespace blood.play;
+
+/// The sealed library, mounted under every program.
+pub struct Loaded {
+    priv pkgs: Vec<blood.PkgMeta>
+    priv names: Map<blood.PackageId, str>
+    priv key: blood_core.ContentDigest
+    priv state: blood.query.ResidentState = blood.query.ResidentState.new()
+    priv target: Option<Vec<u8>> = .None
+    priv table: blood.drive.StdNames
+    /// The files of the last program, which the next one replaces.
+    priv files: Vec<str> = []
+}
+
+priv const STORE: str = "/store"
+/// The package of every program. Its files are `book/*.blood`.
+priv const PROGRAM: str = "book"
+
+/// Why something went wrong that no reader caused.
+pub struct Refusal { pub text: str }
+/// What `blood check` prints about a program with mistakes.
+pub struct Mistakes { pub text: str }
+
+priv fn refuse(what: str) -> Refusal { Refusal { text: what.clone() } }
+
+/// What `save` keeps: the store, which holds the library, and every check done so far.
+priv const KEPT: [str; 2] = [STORE, "/cache"]
+priv const NAMES: str = "/snap/std.names"
+
+priv fn walk(dir: str, mut out: Vec<(str, Vec<u8>)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(dir)? {
+        let path = "$dir/${e.name}"
+        if std.sys.Fs.lstat(path)?.kind is .Dir { walk(path, mut out)? } else { out.push((path.clone(), std.sys.Fs.read(path)?)) }
+    }
+}
+
+/// Everything `restore` needs to start where `l` is now. Ends the session it holds.
+pub fn save(mut l: Loaded) -> Vec<u8> needs { std.sys.Fs } fails { Refusal } {
+    l.state = blood.query.ResidentState.new()
+    let out: Vec<(str, Vec<u8>)> = [(NAMES.clone(), std.sys.Fs.read(NAMES) catch { _ => fail refuse("save names") })]
+    for dir in KEPT { walk(dir, mut out) catch { _ => fail refuse("save $dir") } }
+    blood_core.packed(out)
+}
+
+priv fn unzipped(saved: [u8]) -> Vec<(str, Vec<u8>)> fails { Refusal } {
+    let all = std.compress.zstd.decompress(saved, 1 << 30) catch { _ => fail refuse("saved library") }
+    blood_core.unpacked_within<Vec<(str, Vec<u8>)>>(all, 1 << 30) ?? fail refuse("saved library")
+}
+
+/// The library as `save` left it, compressed with zstd since: no parsing, and nothing it had checked is checked again.
+pub fn restore(saved: [u8]) -> Loaded needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    let files = unzipped(saved)?
+    let table: Option<blood.drive.StdNames> = .None
+    for (path, bytes) in move files {
+        if path == NAMES { table = (try blood_core.unpacked_within<blood.drive.StdNames>(bytes, 1 << 30)).ok() }
+        try {
+            std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+            std.sys.Fs.write(path, bytes)?
+        } catch { _ => fail refuse("restore") }
+    }
+    let l = empty(table ?? fail refuse("no library names"))
+    let owner = blood.store_v2.recover_tip(STORE) catch { _ => fail refuse("saved store") }
+    if !l.state.put_session(move owner) { fail refuse("saved session") }
+    l
+}
+
+priv fn library_key() -> blood_core.ContentDigest { blood_core.digest("blood.play.std", [1u8]) }
+
+priv fn std_package() -> blood.PkgMeta {
+    blood.PkgMeta {
+        id: blood.PackageId.of_root("std"), trust: .Std, allow_ffi: false, is_root: true,
+        is_external: false, caps: blood.Cap.Unsafe.bit(), test_caps: blood.Cap.Unsafe.bit(),
+        root: "std", entry: "",
+    }
+}
+
+priv fn empty(move table: blood.drive.StdNames) -> Loaded {
+    let library = std_package()
+    let program = blood.PkgMeta {
+        id: blood.PackageId.of_root(PROGRAM), trust: .User, allow_ffi: false, is_root: true,
+        is_external: false, root: PROGRAM.clone(), entry: "", name: PROGRAM.clone(),
+        // What a package has when its `package.blood` names no `caps`.
+        caps: blood.drive_core.pkg_derived_caps(), test_caps: blood.drive_core.pkg_derived_caps(),
+    }
+    let names = Map.new<blood.PackageId, str>()
+    names.insert(library.id, "std")
+    names.insert(program.id, PROGRAM.clone())
+    Loaded { pkgs: [library, program], names, key: library_key(), table }
+}
+
+/// Loads the library from memory and seals it. `library` has `(path, text)` for each file, and Concur is
+/// among them, as if it were a part of `std`.
+pub fn load(library: [(str, str)]) -> Loaded needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    let std_meta = std_package()
+    let names = Map.new<blood.PackageId, str>()
+    names.insert(std_meta.id, "std")
+    let key = library_key()
+    try {
+        std.sys.Fs.make_dir_all("/cache")?
+        std.sys.Fs.make_dir_all("/snap")?
+    } catch { _ => fail refuse("no disk") }
+    let .Ok(owner) = blood.drive.qv2_open_writer("/work", blood.query.K2_WRITER, "library") else { fail refuse("no store") }
+    let ops: Vec<blood.ingest.DeltaOp> = []
+    for (path, text) in library {
+        ops.push(.Upsert { unit: blood.ingest.SourceUnit { path: "std/$path", batch: "std", text: text.clone() } })
+    }
+    let delta = blood.ingest.IngestDelta { pkgs: [std_meta], ops }
+    let index = blood.query.MethodIndex {}
+    let sites = blood.drive.ImportSites {}
+    let decls: Vec<blood.drive.V2Decl> = []
+    let edits = blood.drive.import_query_batch(mut owner, blood.drive.QueryStd {}, delta, .WhenClean, [], 1, names.clone(), mut decls, mut sites, mut index, .None) catch { e => fail Refusal { text: blood.drive.embedded_refusal(e, delta) } }
+    let _ = blood.query.ingest_k2(mut owner, move edits) catch { _ => fail refuse("std ingest") }
+    let table = blood.drive.std_names(mut owner, "/snap", decls, index, sites) ?? fail refuse("std names")
+    try {
+        std.sys.Fs.write(NAMES, table)?
+        owner.save_genesis("/snap", key, blood.query.LIBRARY_WRITER, blood_core.digest(blood.drive.STD_NAMES_DOMAIN, table))?
+    } catch { _ => fail refuse("std seal") }
+    let _ = try std.sys.Fs.remove_tree("/work")
+    let l = empty(blood_core.unpacked_within<blood.drive.StdNames>(table, 1 << 30) ?? fail refuse("std table"))
+    // Mounts the library under an empty session, once.
+    let (overlay, _) = blood.drive.open_genesis("/snap", key, false, blood.drive_core.mem_files()) ?? fail refuse("std lost")
+    let cuts = blood.store_v2.Cuts {}
+    let app = try {
+        blood.store_v2.initialize(STORE, blood.query.IMAGE_WRITER, blood.query.IMAGE_BRANCH, mut cuts)?
+        blood.store_v2.recover_tip(STORE)?
+    } catch { _ => fail refuse("store init") }
+    let _ = blood.query.ingest_mounted(mut app, [], move overlay.prefix) catch { _ => fail refuse("std mount") }
+    app.publish(mut cuts) catch { _ => fail refuse("std publish") }
+    if !l.state.put_session(move app) { fail refuse("std kept") }
+    l
+}
+
+/// Checks and links the program whose files are `(path, text)` and which starts at the function `entry`.
+/// The answer is the linked program as bytes, for `program` to read.
+pub fn build(mut l: Loaded, entry: str, files: [(str, str)]) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { Refusal, Mistakes } {
+    // A refused program leaves its session behind; the last good one is on the disk.
+    let owner = match l.state.take_session(STORE) {
+        .Some(o) => o
+        .None => blood.store_v2.recover_tip(STORE) catch { _ => fail refuse("store lost") }
+    }
+    let delta = blood.ingest.IngestDelta { pkgs: l.pkgs.clone(), ops: [] }
+    for path in l.files {
+        if ![f.0 == path for f in files].contains(true) { delta.ops.push(.RemoveFile { path: path.clone() }) }
+    }
+    l.files = [f.0.clone() for f in files]
+    for (path, text) in files {
+        delta.ops.push(.Upsert { unit: blood.ingest.SourceUnit { path: path.clone(), batch: PROGRAM.clone(), text: text.clone() } })
+    }
+    let sites = blood.drive.ImportSites {}
+    let registry: Vec<blood.drive.V2Decl> = []
+    let index = blood.query.MethodIndex { library: l.table.methods.clone() }
+    let edits = blood.drive.import_query_batch(mut owner, blood.drive.QueryStd {}, delta, .WhenClean, [], 1, l.names.clone(), mut registry, mut sites, mut index, .Some(l.table.names.clone())) catch {
+        e => {
+            let _ = l.state.put_session(move owner)
+            fail Mistakes { text: blood.drive.embedded_refusal(e, delta) }
+        }
+    }
+    // The batch speaks for the program alone, so the library's rows aren't its to delete.
+    edits.retain(|e: blood_core.EditOp| -> bool { !(e is .DeleteDef(id) && id.hi == blood.query.LIBRARY_WRITER) })
+    let _ = blood.query.ingest_k2(mut owner, move edits) catch { _ => fail refuse("ingest") }
+
+    let found: Option<blood_core.DefId> = .None
+    for row in owner.admit_catalog() catch { _ => fail refuse("catalog") } {
+        if row.id.hi != blood.query.LIBRARY_WRITER && shown(row.name) == entry { found = .Some(row.id) }
+    }
+    let start = blood.query.member_product(found ?? fail refuse("no $entry"), .Link)
+    if l.target is .None {
+        l.target = .Some(blood_core.packed(blood.drive.qv2_runtime(mut owner, registry, blood.query.CloseTarget { triple: "x86_64-unknown-linux-gnu", runtime: l.table.summary.runtime.clone() })))
+    }
+    let cs = blood.query.QuerySession.check_resident(mut l.state, move owner, request(l, start)) catch { _ => fail refuse("check") }
+    let answer = linked(mut cs, sites, start)
+    cs.into_resident(mut l.state)
+    match move answer { .Ok(bytes) => bytes, .Err(text) => fail Mistakes { text } }
+}
+
+priv fn request(l: Loaded, start: blood_core.Product) -> blood.query.QueryRequest {
+    let req = blank_request()
+    req.checkout = .None
+    req.upstream = .Some(l.key)
+    req.index = .Selection
+    req.workers = 1
+    req.copy_answers = false
+    req.scope = .Roots([start])
+    req.parameters.insert(blood.query.close_target_key(), l.target.clone() ?? [])
+    for meta in l.pkgs {
+        if l.names.get_cloned(meta.id) is .Some(name) {
+            if meta.trust is .Std && !req.durable.contains(name) { req.durable.push(name.clone()) }
+            req.parameters.insert(blood.query.pkg_meta_key(name), blood_core.packed(meta))
+        }
+    }
+    req
+}
+
+/// A request with nothing asked yet. Its stamps never change here, since one compiler makes and reads every answer.
+priv fn blank_request() -> blood.query.QueryRequest {
+    let fence = blood.store_v2.Store.new(7, "evidence").fence()
+    let d = blood_core.DomainDigest { space: blood_core.CacheSpace { toolchain: fence.exact, format: blood_core.CACHE_FORMAT }, policy: fence.scope }
+    blood.query.QueryRequest {
+        cache_dir: "/cache", mode: .Incremental, checkout: .None
+        domains: blood.query.StageDomains { expand: d, contract: d, check: d, access: d, emit: d, bake: d, instance: d, link: d, tests: d }
+        ban: blood.query.BanFence { space: d.space, state: .Clean, epoch: 1 }, scope: .Workspace([])
+    }
+}
+
+priv fn shown(name: blood_core.DefName) -> str { blood.ingest.vis_label(blood.declared_join(name.ns.clone(), name.label.clone())) }
+
+priv fn linked(mut cs: blood.query.QuerySession, sites: blood.drive.ImportSites, start: blood_core.Product) -> Result<Vec<u8>, str> needs { std.sys.Fs, std.sys.Process } {
+    if !cs.is_clean() {
+        let places = blood.drive.query_issue_contexts(mut cs, sites)
+        return .Err(blood.drive.embedded_verdict(cs.result.issues.view_of(), places))
+    }
+    let names = Map.new<blood.link.UnitId, blood_core.DefName>()
+    let parts = cs.selected_link(start) catch { _ => return .Err("this program can't be linked") }
+    for row in parts.units { if row.name.pkg == PROGRAM { names.insert(row.id, row.name.clone()) } }
+    let closed = cs.closed(start) catch { _ => return .Err("this program can't be closed") }
+    .Ok(link(closed, names, sites) catch { f => return .Err(f.what.clone()) })
+}
+
+/// Where a function of the program's own files is: its number in the module, its file, and the line and the
+/// column of each of its expressions.
+@derive(bind.Pack)
+priv struct Place { priv func: u32, priv file: str, priv at: Vec<compiler.SourceLineCol> }
+
+/// Links a closed program into one module, entered at its function. The answer is that module as bytes, with
+/// the places of the functions in `names`.
+priv fn link(prog: blood.query.ClosedBundle, names: Map<blood.link.UnitId, blood_core.DefName>, sites: blood.drive.ImportSites) -> Vec<u8> fails { blood.eval.Gap } {
+    let units: Vec<blood.link.LinkUnit> = [cu.unit.clone() for cu in prog.units]
+    // A library's units are in order. Only a library may start at a function that takes and answers bytes.
+    units.sort_by(|a: blood.link.LinkUnit, b: blood.link.LinkUnit| -> Ordering { if blood.hash_before(a.id, b.id) { .Less } else { .Greater } })
+    let consts: Vec<blood.Baked> = [c.baked.clone() for c in prog.consts]
+    let rt: Vec<blood.link.RtBinding> = [blood.link.RtBinding { name: r.name.clone(), id: prog.units[r.unit_index].content } for r in prog.runtime]
+    let entry = match prog.entry { blood.query.BundleEntry.Main { entry_unit, .. } => prog.units[entry_unit].unit.id, _ => fail blood.eval.Gap { what: "the program has no function to start at" } }
+    let own = Map.new<blood.Hash, blood_core.DefName>()
+    for cu in prog.units { if names.get_cloned(cu.id) is .Some(name) { own.insert(cu.unit.id, name) } }
+    let places: Vec<Place> = []
+    // The module has the entry first, and then the others in their order.
+    let next: u32 = 1
+    for unit in units {
+        let func = if unit.id == entry { 0u32 } else { next }
+        if func > 0 { next += 1 }
+        let .Some(name) = own.get_cloned(unit.id) else { continue }
+        if blood.drive.query_unit_source(sites, name, .Traps) is .Some(source) { places.push(Place { func, file: source.file.clone(), at: source.expr_locs.clone() }) }
+    }
+    try {
+        let whole = blood.link.link_bir_named(units, prog.sigs, consts, [], rt, prog.target, compiler.EntryAbi.Library, .Some(entry), blood.link.LinearPolicy.AllowWithProof, blood.link.UnitFaults.Refuse)?
+        let (wire, frames) = (whole.wire, whole.frames)
+        blood_core.packed((blood.link.write_module(move wire, move frames, compiler.WIRE_VERSION)?, places))
+    } catch {
+        compiler.BodyGap { reason } => fail blood.eval.Gap { what: reason }
+        _ => fail blood.eval.Gap { what: "the program didn't link" }
+    }
+}
+
+/// The program that `build` made, ready to be called.
+pub struct Program { priv kept: blood.eval.Kept, priv places: Vec<Place> }
+
+pub fn program(bytes: [u8]) -> Program fails { Refusal } {
+    let (module, places) = blood_core.unpacked_within<(Vec<u8>, Vec<Place>)>(bytes, 1 << 28) ?? fail refuse("a program that can't be read")
+    let wire = compiler.decode_version(module, compiler.WIRE_VERSION) catch { _ => fail refuse("a program that can't be read") }
+    let kept = blood.eval.Kept.new(wire.module) catch { blood.eval.Gap { what } => fail Refusal { text: what } }
+    Program { kept: move kept, places }
+}
+
+/// How many steps the last call took, and how many cells the program has.
+pub fn cost(p: Program) -> (u64, u64) { p.kept.cost() }
+
+/// What one call may use: half a second or so of steps, and most of what a phone gives a page.
+priv const BUDGET: blood.eval.Budget = blood.eval.Budget { max_steps: 20_000_000, max_allocs: 20_000_000, max_bytes: 1 << 28 }
+
+/// Calls the program, or says why it stopped: a word for it, after a colon the rule that was broken, if that
+/// is what it was, and on a second line the place in the program's own files, as `path:line:column`.
+pub fn call(mut p: Program, numbers: [u64], data: [u8]) -> Vec<u8> fails { Refusal } {
+    p.kept.call(numbers, data, BUDGET) catch {
+        blood.eval.Gap { what } => fail Refusal { text: if what.contains("byte cap") { "too_much_memory" } else { "not_in_the_interpreter: $what" } }
+        blood.eval.Trap { kind, .. } => {
+            let text = compiler.trap_name(kind)
+            let frames = p.kept.stopped_in()
+            if kind is .RequiresViolation && frames.len() > 0 { text = "$text: ${p.kept.name_of(frames[0].0)}" }
+            for (func, origin) in frames {
+                if p.place(func, origin) is .Some(place) { text = "$text\n$place"; break }
+            }
+            fail Refusal { text }
+        }
+    }
+}
+
+priv fn Program.place(p: Program, func: u32, origin: u32) -> Option<str> {
+    for place in p.places {
+        if place.func != func || origin.to_u64() >= place.at.len() { continue }
+        let at = place.at[origin.to_u64()]
+        if at.line > 0 { return .Some("${place.file}:${at.line}:${at.col}") }
+    }
+    .None
+}
+
+/// The simulated disk in the `std.hot` box `disk`, so that it outlives one call from the page.
+pub layer KeptDisk(move disk: u64): std.sim.Disk {
+    fn run(op: std.sim.SimOp) -> std.sim.SimOut fails { std.sys.IoError } {
+        let ran: Result<std.sim.SimOut, std.sys.IoError> = std.hot.with_box_mut(disk, |mut d: std.sim.SimFs| -> Result<std.sim.SimOut, std.sys.IoError> { try std.sim.sim_fs_run(mut d, op) })
+        match move ran { .Ok(out) => out, .Err(e) => fail e }
+    }
+    fn crash(_seed: u64) {}
+    fn crash_from(mut _t: std.Tape) {}
+    fn faults(_f: std.sim.SimFsFaults) {}
+    fn faults_from(mut _t: std.Tape, _max_eio_op: u64, _max_space: u64) {}
+}
+
+pub fn new_disk() -> u64 { std.hot.box_new(std.sim.sim_fs(std.sim.SimFsFaults { eio_at: 0, space: 0 })) }

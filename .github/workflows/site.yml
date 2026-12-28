@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       REPO_URL: ${{ github.server_url }}/${{ github.repository }}
       CHROMIUM: google-chrome
@@ -37,8 +37,13 @@ jobs:
           echo "$RUNNER_TEMP/tools/binaryen/bin" >> "$GITHUB_PATH"
       - name: Test the code
         run: blood check && blood test
+      # The compiler that readers of the book use. It takes long to build, and seldom changes.
+      - uses: actions/cache@v5
+        with:
+          path: build/play
+          key: play-${{ hashFiles('play/**', 'tools/build-play.sh', 'tools/install.sh') }}
       - name: Build the site
-        run: tools/build-site.sh
+        run: PLAY=1 tools/build-site.sh
       - name: Test the site in Chrome
         run: node test/examples.mjs chromium && node test/book.mjs chromium
       - name: Test the site in Firefox

@@ -102,12 +102,15 @@ function watchKeys() {
   addEventListener("blur", () => held.clear(), true);
 }
 
-/// Loads an app. `source` is a URL, a `Response`, bytes, or a `WebAssembly.Module`.
+/// Loads an app. `source` is a URL, a `Response`, bytes, a `WebAssembly.Module`, or an object with what such
+/// a module exports.
 export async function load(source) {
   if (typeof source === "string" || source instanceof URL) source = fetch(source);
   source = await source;
   let instance;
-  if (source instanceof WebAssembly.Module) {
+  if (typeof source.concur === "function") {
+    instance = { exports: source };
+  } else if (source instanceof WebAssembly.Module) {
     instance = await WebAssembly.instantiate(source, {});
   } else if (source instanceof Response) {
     ({ instance } = source.headers.get("content-type")?.startsWith("application/wasm")

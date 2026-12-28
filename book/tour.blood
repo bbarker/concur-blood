@@ -43,6 +43,8 @@ fn either(mut ui: concur.Ui) -> Option<()> {
     ui.text("$n")
 }
 
+pub fn never_demo(mut ui: concur.Ui) -> Option<()> { either(mut ui) }
+
 test "a result goes to the next step" {
     let page = concur.Page.open(numbers)
     page.click("Seven, please")
