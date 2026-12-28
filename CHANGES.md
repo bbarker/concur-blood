@@ -8,7 +8,8 @@ The version is in `concur/package.blood`. `concur.terminal` always has the same 
 - **Addresses with a path:** `ui.path`, `ui.path_change`, `ui.visit` and `ui.visit_instead` are for pages such as `/orders/12?page=2`. While an app waits for `path_change`, links to its own pages don't load the page anew, and Back and Forward work. The server has to answer all these addresses with the app's page.
 - **Shortcuts:** `ui.shortcut(["Mod+k", "?"])` finishes when one of them is pressed anywhere on the page. `Mod` is ⌘ on a Mac and Ctrl elsewhere. A field keeps its letters, and of several widgets the one that asked last gets the key.
 - **In a browser:** an effect that has answered is stopped. Before, `keys_held` and `window_size` left something behind after each answer, which slowed the page down and went on holding back keys.
-- All of this works in the terminal, too, except for requests: there the program that runs the screen gets them.
+- **In a terminal:** the screen follows the focus to something empty, such as an empty cell, again. Since 0.1.2 it stopped one line short.
+- Addresses and shortcuts work in the terminal, too. A request goes to the program that runs the screen, as other effects do.
 
 ## 0.1.2
 

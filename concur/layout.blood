@@ -64,6 +64,9 @@ struct Place { node: u64, x: u64, y: i64, wide: u64, tall: u64, front: bool = fa
 @derive(Copy)
 struct Stop { spot: Spot, from: u64, to: u64 }
 
+/// The line after something that ends before `end`. What is empty is still on the line where it begins.
+fn after(from: u64, end: u64) -> u64 { if end > from { end } else { from + 1 } }
+
 /// An element in front of the page. The lines count from the top of the screen.
 struct Front {
     node: u64
@@ -480,7 +483,7 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
         let (_, end) = if pen.dry { (wide, pen.y + sample.1) } else { c.box_of(ui, t, node, tag, look, pen.x, pen.x + wide, pen.y, false) }
         let tall = end - pen.y
         if tall > pen.tall { pen.tall = tall }
-        if stops { c.stops[stop] = Stop { spot: t.spot(node), from: pen.y, to: end } }
+        if stops { c.stops[stop].to = after(pen.y, end) }
         let base = base_of(look, tag, sized)
         if base > 0 && base < tall {
             pen.pieces.push(Piece { x: pen.x, right: pen.x + wide, base, tall })
@@ -499,7 +502,7 @@ fn Canvas.element(mut c: Canvas, ui: Ui, t: Tree, node: u64, up: Look, mut pen: 
             c.width_in(look, wanted, room)
         }
         let (_, end) = c.box_of(ui, t, node, tag, look, pen.left, pen.left + wide, pen.y, pen.dry)
-        if stops { c.stops[stop] = Stop { spot: t.spot(node), from: pen.y, to: end } }
+        if stops { c.stops[stop].to = after(pen.y, end) }
         if look.sticky && look.bottom.is_some() && !pen.dry { c.foot = .Some((pen.y, end)) }
         if pen.left + wide > pen.widest { pen.widest = pen.left + wide }
         pen.y = end
@@ -709,7 +712,7 @@ fn Canvas.piece(mut c: Canvas, ui: Ui, t: Tree, node: u64, move look: Look, x: u
         return pen.y
     }
     let end = c.box_of(ui, t, node, tag, look, x, right, y, dry).1
-    if stops { c.stops[stop].to = end }
+    if stops { c.stops[stop].to = after(y, end) }
     end
 }
 

@@ -622,3 +622,21 @@ test "shortcuts work everywhere, but leave a field its letters" {
     screen.press("Ctrl+k")
     assert screen.text().starts_with("Last: Mod+k ")
 }
+
+fn sheet_app(mut ui: Ui) -> Option<()> {
+    ui.forever(0u64) { ui, row =>
+        ui.div { d =>
+            d.table { d => for i in 0u64..20 { d.tr { d =>
+                d.td { d => d.text("$i.") }
+                d.td { d => if i == row { d.tab_index("0") } }
+            } } }
+            d.add { ui => let _ = ui.key_press("ArrowDown")?; ui.tell("focus", "[tabindex]")?; .Some(row + 1) }
+        }
+    }
+}
+
+test "the screen follows the focus to an empty cell" {
+    let screen = Screen.open(sheet_app, 20, 5)
+    for _ in 0..7 { screen.press("ArrowDown") }
+    assert screen.text() == "3.\n4.\n5.\n6.\n7."
+}
