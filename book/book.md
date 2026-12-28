@@ -1,6 +1,6 @@
 # Concur for Blood
 
-What does a button return? In Concur, you get to choose. A *Tea* button might return the string `"tea"`, a *+* button the next number on a counter, and a *Next* button just `()`. Sometimes all you want to know is that someone clicked it.
+In Concur, you decide what each button returns when someone clicks it. A *Tea* button can return the string `"tea"`. A *+* button can return the next number on a counter. If all you need to know is that someone clicked *Next*, the button can return `()`.
 
 This book shows how to build user interfaces in [Blood](https://github.com/anomalyco/blood). You can run the examples right here on the page. The demos use the same Blood source files we compile and test.
 
@@ -10,12 +10,12 @@ This book shows how to build user interfaces in [Blood](https://github.com/anoma
 
 Suppose you want to ask someone their name and then say hello. In a terminal program you'd read a line, put it in a variable and print the greeting. On the web, even this little exchange can take some organising. Where do you keep the name? How does the page know when to swap the field for the greeting?
 
-In Concur you can keep the name in a local variable. The field is a **widget**, a function that draws part of the page while it waits for a result. When someone presses Enter, the field returns the name and the next line of your program can use it. There are two ways to put widgets together.
+In Concur you can keep the name in a local variable. The text field is a **widget**, a function that draws part of the page while it waits for a result. When someone presses Enter, the field returns the name. You can combine widgets in two ways.
 
-- **In time**, one widget follows another. First the field, then the greeting.
-- **In space**, several widgets appear together. Offer *Tea* and *Coffee* side by side and the first click settles the question.
+- **In time**, one widget follows another. The text field appears first. Once it returns a name, the greeting replaces it.
+- **In space**, several widgets appear together. Suppose you ask “Tea or coffee?” and display two buttons side by side. Clicking either button removes both buttons and returns the selected drink, `"tea"` or `"coffee"`.
 
-Either way, the result is another widget. A caller can wait for a whole login form just as it waits for a single button. Later we'll meet [signals](#signals), which let you read a value even while the user is still changing it.
+You can use the combined widget anywhere you'd use a single widget. For example, you can wait for a whole login form to return a username and password just as you wait for a text field to return a name. Later we'll meet [signals](#signals), which let you read a value while the user is still changing it.
 
 <!-- aside: A monad and a monoid -->
 
@@ -57,7 +57,7 @@ Replace the contents of `main.blood` with the following code.
 
 <!-- file: starter/hello.blood -->
 
-Read `hello` first. Try to guess what you'll see before and after the click, then check your answer against the [test](#testing) at the bottom.
+In `hello`, the first line displays the *Say hello* button. After the click, the second line replaces the button with “Hello, sailor!” The [test](#testing) at the bottom simulates that click and checks the greeting.
 
 You can leave the two functions in the middle alone for now. `app` selects the widget to run and `concur_entry` handles calls from the page.
 
@@ -97,13 +97,13 @@ Our greeting returns `.None` every time. It can stay on the page for as long as 
 
 ### Return types
 
-Here's a number picker. Admittedly, the choice is a little limited.
+This number picker offers just one number, seven.
 
 <!-- code: tour.finishing -->
 
-The `i64` in `Option<i64>` tells us what we'll get when the button is clicked. How do we get at that number?
+The `i64` in `Option<i64>` tells us the picker returns an integer. Here's how another widget, `numbers`, uses that integer.
 
-Blood's `?` does exactly what we need. If the picker returns `.None`, `numbers` immediately returns `.None` too. If it returns `.Some(7)`, Blood binds `n` to `7` and displays “You picked 7.” Read the first line as “wait for a number”.
+Read `let n = pick_a_number(mut ui)?` as “wait for the user to pick a number and store it in `n`”. While the picker returns `.None`, the `?` makes `numbers` return `.None` too. Once the picker returns `.Some(7)`, Blood binds `n` to `7` and the next line displays “You picked 7.”
 
 <!-- code: tour.using -->
 <!-- demo: tour.numbers -->
@@ -126,7 +126,7 @@ Associativity gives us a useful refactoring. We can pull a run of consecutive st
 
 <!-- end aside -->
 
-What number should “Hello, sailor!” return? It never finishes, so we'll never have to supply one. In fact we can promise the caller any result type `A` that Concur can store.
+A widget that only displays “Hello, sailor!” never finishes. We can give it the return type `Option<i64>` without ever choosing an integer. In fact, the same function works for any result type `A` that Concur can store.
 
 <!-- code: tour.never -->
 
@@ -152,11 +152,11 @@ Now we can drop that pair of buttons into a larger widget with `add`.
 <!-- code: tour.add -->
 <!-- demo: tour.helm -->
 
-Look at the two bits of text in `helm`. “Which way?” appears **alongside** the buttons because it belongs to the same element. “Hard to starboard!” appears **after** the buttons because it follows the `?` on `ui.div`. Use `d.add` when you want a child to have a sequence of its own.
+In `helm`, the paragraph and the buttons are children of the same `div`, so you see “Which way?” and both buttons **at the same time**. Click *Starboard* and the `div` returns `"starboard"`. The line **after** the `?` replaces the entire `div` with “Hard to starboard!”
 
 ### Event handling
 
-Remember the button from our first program? The click is all we care about here, so we can ignore its return value.
+In our first program, `ui.button` returns `.Some(())` on a click. We use `?` to wait for the click and ignore the `()`.
 
 <!-- code: tour.click -->
 
@@ -187,7 +187,7 @@ What happens to *Say hello* when you click *Say namaste*?
 <!-- code: tour.greeting -->
 <!-- demo: tour.greeting -->
 
-Both buttons disappear. Either click supplies the result of the whole `div`, so the greeting takes the place of the pair. There's no flag to set or second button to hide.
+Both buttons disappear. Clicking *Say namaste* makes the `div` return `"Namaste"`. The next line displays “Namaste, sailor!” in place of the whole `div`.
 
 Since either button can supply `word`, both handlers have to return the same type. Here it's a `str`. For choices that carry different kinds of information, use an `enum`.
 
@@ -204,17 +204,17 @@ Does bind distribute over choice? Try ordering tea in both rows below, then see 
 <!-- code: tour.distribute -->
 <!-- demo: tour.distribute -->
 
-In `one_drink`, `served` follows the whole choice, `(tea <|> coffee) >>= served`. In `two_drinks`, each button has its own next step, `(tea >>= served) <|> (coffee >>= served)`. Only the button you clicked gives way to your drink. So moving a step inside the choice changes the program.
+In `one_drink`, clicking *Tea* replaces both buttons with “One tea.” In `two_drinks`, only the *Tea* button disappears. You can still click *Coffee*. In Haskell notation, `(tea <|> coffee) >>= served` and `(tea >>= served) <|> (coffee >>= served)` behave differently, so bind doesn't distribute over choice.
 
 <!-- end aside -->
 
 ### Handling several events
 
-A text field can tell us two quite different things. It can report that it gained focus, or it can hand us the text someone just typed. We'll give each event its own case in `Action`.
+This field returns `.Focused` when it gains focus and `.Typed(text)` when you edit it. Both are cases of the `Action` enum.
 
 <!-- code: tour.field -->
 
-The field reports one event at a time. To keep a running count, `watched_field` passes a `Seen` record around a loop. Each time the body of `forever` finishes, its result becomes the argument for the next round.
+`watched_field` keeps track of the current text and the number of times the field has gained focus. Each time the body of `forever` finishes, it passes an updated `Seen` record to the next round.
 
 <!-- code: tour.field-state -->
 <!-- demo: tour.field -->
@@ -223,35 +223,35 @@ Type a few letters. The focus count stays put, even though the widget finishes o
 
 ### Composing widgets with events
 
-How much state do you need for a game of ping-pong? The order of the two calls already tells us whose turn it is, so we can give `forever` an empty tuple.
+We can alternate between *Ping* and *Pong* by waiting for a click on each button in turn. Since the order of the calls determines which button appears next, there's no state to pass between rounds. We give `forever` an empty tuple.
 
 <!-- code: tour.ping-pong -->
 <!-- demo: tour.ping_pong -->
 
-A counter does need to remember a number. Look at where the loop goes. `counter` shows the current number and returns the next one after a single click. `counting` decides to keep going.
+A counter needs to remember a number between clicks. `counter` displays the current number and returns the new one after a single click. `counting` passes that number back to `counter` for the next click.
 
 <!-- code: tour.counter -->
 <!-- demo: tour.counter -->
 
-That little division of labour pays off when we want several counters and a running total. Pair each new count with its position so we know which entry to replace.
+To keep a running total for several counters, we need to know which counter changed and what its new value is. Each child returns both its index and its count.
 
 <!-- code: tour.counters -->
 
-The parent now has all the numbers it needs to work out the total.
+`counters` updates that entry and returns the full list of counts. The parent widget can now add them up.
 
 <!-- code: tour.sum -->
 <!-- demo: tour.sum -->
 
-So far we've taken the first answer and moved on. A form usually needs *every* answer. Try filling in the last name first and pressing Enter. That field disappears, leaving the first name for you to fill in. `all` returns the answers in the original field order, whichever way round you entered them.
+To collect a full name we need both fields. Try entering your last name first and pressing Enter. That field disappears, leaving the first name for you to fill in. `all` waits for both answers and returns them in the original field order, whichever one you filled in first.
 
 <!-- code: tour.all -->
 <!-- demo: tour.full_name -->
 
-`ui.both` does the same for two widgets of different types.
+Use `ui.both` to wait for two widgets whose results have different types.
 
 <!-- aside: The other applicative -->
 
-`all` is a `traverse`, and `both` is `(,) <$> a <*> b`, but not with the applicative that comes with the monad. That one would ask for the last name only after the first. This one shows everything together and waits until all of it has finished, as `Concurrently` does for `IO`.
+With the usual applicative for the widget monad, you'd have to enter your first name before the last name field appeared. Concur also offers a concurrent applicative, similar to `Concurrently` for `IO`. Both fields appear together. In this applicative, `all` corresponds to `traverse` and `both` to `(,) <$> a <*> b`.
 
 <!-- end aside -->
 
@@ -263,7 +263,7 @@ Suppose we'd like to know which greeting people choose. We can ask the browser t
 
 <!-- code: effects.log -->
 
-`log` finishes immediately. `delay` waits for a timer without drawing anything. Put `delay` alongside a *Cancel* button and we have a race. For the sake of the demo, we'll assume you like your eggs boiled for three seconds.
+`log` finishes immediately. `delay` waits for a timer without drawing anything. Our egg timer displays a *Cancel* button while it waits. For the demo, we'll boil the egg for just three seconds.
 
 <!-- code: effects.timer -->
 <!-- demo: effects.egg_timer -->
@@ -293,13 +293,13 @@ If you need another one, you can [add it](#effects-of-your-own).
 
 ## How it runs
 
-By now you may be wondering where `?` keeps the rest of your program while it waits for a click. The short answer is that it doesn't.
+When you click a button, Concur runs the app again. How does it know which buttons you've already clicked?
 
 ### From the top, after every event
 
 In Haskell and PureScript, a waiting widget can hold on to the rest of the computation. In Blood the function returns `.None`. After the next event, Concur calls the app again from the beginning.
 
-Take the exchange we imagined in the introduction. How many times will it ask for your name?
+Consider the name field from the introduction. Once you've entered your name, what keeps the field from reappearing on the next run?
 
 <!-- code: questions.ask -->
 
@@ -307,7 +307,7 @@ On the first run, `ui.text_field` draws a field and returns `.None`. The `?` sen
 
 Now imagine a click elsewhere on the page. We reach `ui.text_field` again, but Concur already has the answer to that step. It hands back `"Ada"`. You only have to introduce yourself once.
 
-This explains a few things you'll run into when writing widgets.
+Running the app again after each event affects how you write widgets.
 
 - **Concur stores the results of completed steps.** Numbers, strings, lists, and structs and enums made from them all work. Borrowed values can't outlive the call that produced them.
 - **Code between steps runs often.** Keep it cheap, and use `memo` for [long lists](#only-what-changed).
@@ -315,25 +315,25 @@ This explains a few things you'll run into when writing widgets.
 
 ### The same steps every time {#the-same-steps}
 
-How does Concur know which answer belongs to which question? It counts steps. As long as earlier steps give the same answers, the widget must take the same steps in the same order.
+Concur identifies completed steps by their position in the sequence. As long as earlier steps return the same values, the widget must take the same steps in the same order.
 
 Branching on an earlier answer is fine. So is a loop. Even the time and a random number come from steps, so replaying them gives you the original values.
 
-Trouble starts when a value can change *outside* that sequence. In this example someone else controls the door. The [choice between with and watch](#start-over-or-stay) determines whether we start over when the door opens. Here's what goes wrong if we use `watch`.
+A value that changes outside the widget can alter the order of its steps. In this example, another widget can open or close the door. We use `watch` to read the door's current state [without restarting the widget](#start-over-or-stay).
 
 <!-- code: questions.wrong-steps -->
 
-Knock while the door is shut. Concur records `()` as the answer to step one. Now someone opens the door. Suddenly step one is a text field, and Concur has a knock where it needs a name.
+Click *Knock* while the door is shut. Concur saves the button's result, `()`, for step one. If someone now opens the door, the first step becomes a text field. Concur tries to reuse `()` where the field expects a name.
 
-Here the types differ, so the program stops with `a_widget_must_take_the_same_steps_every_time`. Two questions that both returned strings would be trickier. The second could silently inherit the first one's answer.
+The types differ, so the program stops with `a_widget_must_take_the_same_steps_every_time`. If both steps returned strings, Concur could silently reuse the wrong string. Imagine asking for a surname and getting the first name back.
 
-Switch to `with` and opening the door starts a fresh conversation. There's no old answer to get in the way.
+Replace `watch` with `with` to restart the widget whenever the door opens or closes. When the door opens, Concur has no saved result for the first step, so the name field appears.
 
 <!-- code: questions.right-steps -->
 
 ### When a part finishes
 
-If a whole panel disappears when you click one button, look for the widget that just finished. Its result can finish the enclosing element, too, and keep travelling outwards until a caller uses it. To keep a counter running alongside the rest of the panel, put `forever` around the counter.
+If a whole panel disappears when you click one button, check which widget returned the result. A button can finish its enclosing element, which can in turn finish the panel. To let a counter handle clicks without closing the panel, wrap the counter in `forever`.
 
 Where you put that loop matters. If you repeat the *whole panel*, a counter inside it starts again at its initial value each round. To keep the count, pass it around the outer loop or put it in a wire.
 
@@ -341,7 +341,7 @@ Where you put that loop matters. If you repeat the *whole panel*, a counter insi
 
 ### Wires
 
-So far we've passed state down as an argument and back up as a result. But suppose a greeting should change as you type, even when the field and the greeting live in distant corners of the page. We can give them a **wire**, a shared value that one widget writes and the other reads.
+So far we've passed state down as an argument and back up as a result. Suppose a greeting at the top of a page should update as you type into a field at the bottom. A **wire** lets the field and the greeting share a value. The field writes the name and the greeting reads it.
 
 <!-- code: wires.wire -->
 <!-- demo: wires.wire -->
@@ -350,8 +350,8 @@ So far we've passed state down as an argument and back up as a result. But suppo
 
 | Step | What it does |
 | --- | --- |
-| `ui.with(wire) { ui, now => … }` | shows a widget with the value, and starts it over when that changes |
-| `ui.watch(wire) { ui, now => … }` | shows a widget with the value, and leaves it running when that changes |
+| `ui.with(wire) { ui, now => … }` | restarts the widget with the new value whenever the wire changes |
+| `ui.watch(wire) { ui, now => … }` | gives the running widget the new value without restarting it |
 | `ui.get(wire)` | finishes at once with the value |
 | `ui.receive(wire)` | waits for a change, and finishes with the new value |
 | `ui.send(wire, value)` | puts in a new value |
@@ -359,7 +359,7 @@ So far we've passed state down as an argument and back up as a result. But suppo
 
 ### Start over, or stay {#start-over-or-stay}
 
-Click each counter a few times, then press *Next page*. Which count would you expect to keep?
+Click each counter a few times, then press *Next page*. Watch what happens to the two counts.
 
 <!-- code: wires.with-or-watch -->
 <!-- demo: wires.both_ways -->
@@ -382,27 +382,27 @@ For our trip we need to count days and bags. Our number picker only needs to kno
 
 ### Remotes
 
-A toolbar button often belongs to the editor below it. A **remote** lets the toolbar decide where to draw the button and the editor decide what to do with the click.
+A **remote** lets one widget display a control and another widget wait for its result. For example, a toolbar can display colour buttons while an editor waits for the user to choose a colour.
 
 <!-- code: wires.remote -->
 <!-- demo: wires.remote -->
 
-Here `render` puts the colour buttons on the page. Follow the result of a click to `yielded` to see where the chosen colour ends up.
+Here `render` displays the buttons in the toolbar. Click *red* and `yielded` returns `"red"` to the widget that displays “You chose red.”
 
 ## Lists
 
 ### Keys
 
-Ada orders a drink. We reverse the guest list and suddenly Mary has a drink she never ordered. What went wrong?
+Suppose Ada is first in a list of guests and Mary is last. Ada orders a drink, so the first row shows a count of one. If we reverse the list, should that count stay in the first row or move with Ada?
 
-By default, a widget's state belongs to its position in the list. The first row kept its count when it changed hands. In the version below, each guest has a key so the count travels with the guest.
+By default, Concur keeps the count in the first row, which now displays Mary's name. To keep Ada's count with her name, give each guest a key.
 
 <!-- code: wires.keys -->
 <!-- demo: wires.guests -->
 
 Give Ada two drinks and Mary one. Reverse the list, then have Mary leave. Ada should still have two.
 
-Choose a stable `u64` key, unique within the list. An index would put us right back where we started. Use `add_keyed` for widgets with steps and `keyed` for elements that only display data. We also need `watch` here because `with` would restart the entire list on every change.
+Use a stable `u64` key that's unique within the list. A guest's ID works because it stays the same when the guest moves. A row index changes. Use `add_keyed` for widgets with steps and `keyed` for elements that only display data. We also need `watch` here because `with` would restart the entire list on every change.
 
 ### Only what changed
 
@@ -425,7 +425,7 @@ A form is a good place to try the Elm architecture. The model holds the name and
 <!-- code: design.form -->
 <!-- demo: design.form -->
 
-The interesting case is `.Submit`. At that point the widget has everything the caller wanted, so it returns the completed `Form`. The caller never has to handle a keystroke or a checkbox message.
+When you click *Submit*, `.Done(now.clone())` ends the loop and returns the completed `Form`. The caller gets the name and the “Remember me” setting without having to handle individual edits.
 
 To collect several forms in turn, call `form` in a loop.
 
@@ -446,31 +446,31 @@ Let's give our sailor a *Start over* button.
 
 <!-- code: design.in-one-piece -->
 
-Now suppose we'd like to show the previous greeting while the reader picks a new one. The loop above already knows which word they chose, but it throws that word away. Let's pull out the two steps.
+Suppose we want to display the previous greeting while the user chooses a new one. The loop currently discards the word after each round. Let's split the code into a widget that returns the chosen word and another that displays it.
 
 <!-- code: design.in-parts -->
 
-We can now keep the word by changing the loop alone. Choose *Say namaste*, then *Start over*.
+The loop can now pass the chosen word to the next round. Click *Say namaste*, then *Start over*. Above the buttons you should see “Greeted before: Namaste”.
 
 <!-- code: design.with-last -->
 <!-- demo: design.greeter -->
 
-A useful place to end a widget is the moment you know its answer. The caller can always put a loop around it. It's much harder for the caller to get a single answer out of a widget that loops forever.
+Let a widget return its result as soon as it's available. Then the caller can use the widget once or repeat it in a loop. If you put `forever` inside the widget, the caller can never get a single result from it.
 
 ### Widgets that never finish
 
-The engine room needs a temperature display. It could sit there all day without returning anything, so how do we get a new reading onto the screen?
+Our dashboard displays the engine room temperature. The display widget never finishes, but we want to update the temperature every second and a half.
 
-One way is to put the dashboard alongside `next_reading`. Each time a reading arrives, the loop draws a fresh dashboard. Start measuring and make a few marks as fast as you can.
+Put the dashboard and `next_reading` in the same `orr`. Each time `next_reading` returns a temperature, the loop draws a fresh dashboard. Click *Start measuring*, then *Make a mark*. Watch the count when the next reading arrives.
 
 <!-- code: design.dashboard -->
 <!-- demo: design.dashboard -->
 
-Where did the marks go? Here's the counter that keeps track of them.
+The count drops back to zero. Here's where the counter sets its initial value.
 
 <!-- code: design.notes -->
 
-Every second and a half, the next reading ends the round and takes the marks with it. Let's put the temperature in a wire instead. Now `watch` can show the latest reading while the counter goes on counting. Try making a few more marks.
+Each reading restarts the whole dashboard, including the counter. To keep the marks, store the temperature in a wire and use `watch` to update the display. Try making a few marks again. This time the count should stay the same when the temperature changes.
 
 <!-- code: design.dashboard-watch -->
 <!-- demo: design.steady_dashboard -->
@@ -479,7 +479,7 @@ Every second and a half, the next reading ends the round and takes the marks wit
 
 ### Introduction {#signals-introduction}
 
-When is a slider finished? You could wait for someone to let go of the thumb, but if it controls the volume you'd probably like to hear the difference as you drag.
+If you're adjusting the volume with a slider, you probably want to hear the volume change as you drag. Waiting until you release the slider would make it hard to find the right setting.
 
 A **signal** always has a current value. Where a widget takes a `concur.Ui` and returns `Option<A>`, a signal takes a `concur.Sig` and returns `A`. You can use that value straight away, even if the user never touches the slider.
 
@@ -508,45 +508,45 @@ A temperature converter needs one set of buttons. Once we have the current tempe
 
 There's no need to subscribe to changes. We call `by_hand` first and use its result a couple of lines later. Both the buttons and the conversion stay on screen.
 
-Order has a less obvious consequence when we put two independent greetings in a `for` loop.
+To see how the order of calls affects two signals, let's put two copies of the greeter in a `for` loop.
 
 <!-- code: signals.list -->
 <!-- demo: signals.hellos -->
 
-In the second pair of buttons, choose *Say namaste* and click *Start over*. The title now reads “Greeted with: ?, Namaste”. In the first pair, choose *Say hello* and click *Start over*. Where did “Namaste” go?
+In the second pair of buttons, choose *Say namaste* and click *Start over*. The title now reads “Greeted with: ?, Namaste”. In the first pair, choose *Say hello* and click *Start over*. The title changes to “Greeted with: Hello, ?”. The second greeting has reset.
 
 When a signal changes, the signals **after** it start again. They might depend on its old value, just as the Fahrenheit reading depended on Celsius. Here the second greeting starts again with the `"?"` we supplied.
 
 ### Going round
 
-We already have both words at the bottom of the function. If only we had them at the top, we could use them as the starting values and put the title above the buttons while we're at it.
+We'd like to keep both greetings when either one changes. We'd also like to show the title above the buttons, even though we only know the new greetings after calling `hellos`.
 
-That's what `loop_s` does. The first time through, `before` holds two question marks. On each subsequent round it holds the pair that `hellos` returned last time. Repeat the experiment above and you should end up with “Hello, Namaste”.
+`loop_s` passes the pair of greetings returned by `hellos` back to the start of the next round. The first time through, `before` holds two question marks. After that, we use the previous pair both for the title and as the initial values for the greeters. Repeat the same clicks and the title should read “Greeted with: Hello, Namaste”.
 
 <!-- code: signals.loop -->
 <!-- demo: signals.title_on_top -->
 
 ### An example: a clock and two buttons
 
-Let's give the buttons a little competition. Every second the clock adds one to the number. You can add or subtract one yourself. Try keeping the count at zero.
+The clock adds one to the count every second. Click *Start the clock*, then use the *+* and *−* buttons to adjust the same count.
 
 <!-- code: signals.ticker -->
 <!-- demo: signals.ticker -->
 
-Each click starts a new round of `loop_s`, including a fresh one-second delay. If you're quick enough with the minus button, you can get well below zero before the clock gets a turn.
+Each click starts a new round of `loop_s`, including a fresh one-second delay. If you keep clicking *−* less than a second apart, the clock won't increment the count until you pause.
 
 ### Back to widgets
 
-While you're deciding how much tea to order, the number of cups is a signal. The kitchen would prefer a single answer. `one_shot` turns the whole exchange into a widget that finishes as soon as the closure returns `.Some`.
+The number of cups changes each time you click *+* or *−*. We want the widget to return the quantity only when you click *Order*. For that we use `one_shot`, which waits until its closure returns `.Some`.
 
 <!-- code: signals.one-shot -->
 <!-- demo: signals.order -->
 
-`fire_once` runs the *Order* button once. Until the click it returns `.None`, so `?` ends the closure early. On the click we reach the last line and send the current quantity to the kitchen.
+While the *Order* button waits for a click, `fire_once` returns `.None` and `?` ends the closure early. Click *Order* with three cups selected and `cups` returns `.Some("3 cups of tea")`.
 
 ### Notes on using signals
 
-- **Check the order first.** If one signal needs another's value, put it second. If each needs the other, use `loop_s` to get the previous round's values.
+- **Use earlier results.** Calculate the Fahrenheit reading after you've read the Celsius value. If two signals need each other's values, use `loop_s` to get the previous round's values.
 - **Keep the loop small.** Pass back just the values the next round will need. In the clock example that's a single number.
 - **Give the loop a chance to wait.** A change inside `loop_s` starts another round. Wrap `log` in `fire_once` and it finishes immediately on every round, until Concur stops with `a_loop_must_wait_for_something`. Use `s.fire` to run a widget without counting its completion as a change.
 - **Decide what the caller needs.** A running total is a good fit for a signal. A submitted order is a good fit for a widget. You can move between the two with `step`, `dyn_signal` and `one_shot`.
@@ -568,11 +568,11 @@ Register the function when you mount the app. Here's how this page starts its de
 <!-- code: book.js mount -->
 <!-- demo: effects.fingerprint -->
 
-What if the widget disappears halfway through a request? JavaScript gets a second argument, `{ signal, root, drawn }`. The `AbortSignal` in `signal` tells the effect when nobody is waiting for an answer any more.
+The JavaScript function also receives a second argument, `{ signal, root, drawn }`. If the widget disappears while the request is in progress, Concur aborts the `AbortSignal` in `signal`. Your function can use that signal to cancel the request.
 
 `root` is the app's container element. Effects can start before the browser shows the new view, so if you need to measure an element, pass a callback to `drawn`. It runs once the view is in place. For a request that needs no reply, use `ui.tell`.
 
-A price is awkward to squeeze into a single string. Should `1999` mean dollars or cents? Which currency? With `ui.call_json`, we can send a `Price` record and ask for a formatted string in return. Both types need to support `std.Json`.
+To format a price, the browser needs both the amount in cents and the currency. With `ui.call_json`, we can send both fields in a `Price` record and ask for a formatted string in return. Both types need to support `std.Json`.
 
 <!-- code: effects.typed-effect -->
 
@@ -609,7 +609,7 @@ How do you test a three-second [egg timer](#input-and-output) without waiting th
 
 <!-- code: effects.timer-test -->
 
-The test controls time. After the first click, `waiting` contains `"delay 3000"`. Once we cancel, the list should be empty. To let the next egg cook, we answer the delay ourselves.
+After the first click, `waiting` contains `"delay 3000"`. Clicking *Cancel* removes that request. The second time we start the timer, `page.answer("delay", "")` simulates the end of the three-second delay immediately.
 
 Network requests work the same way. Use `answer` to supply a response or `fail_call` to fail the oldest pending request with that name. Messages that need no reply, such as log entries, appear in `told`.
 
@@ -628,7 +628,7 @@ Run the tests with `blood test`.
 
 ## In the terminal
 
-Here's a coffee counter you can run in a browser or a terminal. See if you can spot anything in `panel` that tells it which one it's running in.
+The same `panel` function counts cups of coffee in a browser and in a terminal. Only the code that runs it needs to know where to display it.
 
 <!-- code: terminal.panel -->
 
@@ -636,7 +636,7 @@ Try the browser version first.
 
 <!-- demo: terminal.panel -->
 
-In a terminal, `concur.terminal` lays the same elements out in character cells and translates key presses and mouse clicks into familiar events. We can even check the layout in a test. `concur.Screen` plays the part that `concur.Page` played in the browser tests. Look for the fourth cup of coffee after we press Enter.
+In a terminal, `concur.terminal` lays out the elements in character cells and translates key presses and mouse clicks into widget events. To test the terminal layout, open the panel on a `concur.Screen`. The first button has focus, so pressing Enter increases the count from three to four.
 
 <!-- code: terminal.panel-test -->
 
@@ -687,9 +687,9 @@ blood build terminal_demos.main -o build/demos && build/demos
 | Alt+Left | goes back to the last route |
 | Ctrl+C | exits the program |
 
-Your handlers get first refusal. A key claimed by `on_only` or listed in `ui.key_press` skips its usual action.
+The terminal normally handles the keys listed above. If your app handles a key with `on_only` or includes it in the list passed to `ui.key_press`, the terminal skips its usual action for that key.
 
-Try answering the greeter using just the keyboard. When the text field disappears, focus moves to the button that replaces it. A second press of Enter says goodbye. You don't have to reach for Tab between steps.
+Try answering the greeter using just the keyboard. Press Enter to submit your name. Focus moves from the text field to the *Bye* button that replaces it, so pressing Enter again exits the program.
 
 ### What it looks like
 
@@ -707,7 +707,7 @@ If your program draws its own cells, you can reserve room for an image with `d.s
 
 ### Something behind the page
 
-Let's put a moving sea behind the page. The waves ought to keep rolling even when nobody touches the keyboard. Pass a `Sea` to `run_with` and the terminal calls `tick` with the elapsed time. Each tick draws a new backdrop, one cell at a time.
+To animate waves behind the page, pass a `Sea` to `run_with`. The terminal calls `tick` with the elapsed time even when nobody presses a key. Each tick draws a new backdrop, one cell at a time.
 
 ```blood
 struct Sea { time: f64 }
@@ -756,7 +756,7 @@ If you've written widgets in [PureScript](https://github.com/purescript-concur/p
 | `Widget HTML a` | `fn(mut ui: concur.Ui) -> Option<A>` |
 | `do`, `<-` | `?` and `let` |
 | `pure a` | `.Some(a)` |
-| `orr`, `<\|>`, `<>` | an element, or `ui.orr { d => … }` for none |
+| `orr`, `<\|>`, `<>` | an element, or `ui.orr { d => … }` to group widgets without an HTML wrapper |
 | `andd` | `ui.all(items) { ui, item => … }`, and `ui.both` for two types |
 | `forever` | `ui.forever(state) { ui, state => … }`, which also passes a state on |
 | `loopState` | `ui.loop_state(state) { ui, state => … }` with `.Next` and `.Done` |
@@ -790,7 +790,7 @@ The last row deserves an explanation. Both `poll` and the signal version of `upd
 
 Some of these restrictions are specific to Blood 0.0.25.
 
-- **Widgets must take [the same steps](#the-same-steps)** as long as the steps return the same things.
+- **Widgets must take [the same steps](#the-same-steps)** whenever earlier steps return the same values.
 - **Loops start their widgets over** with each round, as described [above](#when-a-part-finishes).
 - **A function can't call itself from inside one of its own closures.** If you hit `bad_callback` while drawing a tree, move the recursive call into a helper. Here `folder` draws a single entry and `folders` visits its children.
 
@@ -805,20 +805,20 @@ Some of these restrictions are specific to Blood 0.0.25.
 
 ### Why the Concur model?
 
-Let's go back to the name field we started with. There's a small luxury in being able to write the greeting on the very next line.
+Concur lets you write a sequence of interactions in the order the user experiences them. Take the example from the introduction. The first line asks for a name and the second displays the greeting.
 
 <!-- code: questions.ask -->
 
 By the time we reach `ui.text`, we know we have a name. There's no need to decide how to represent a missing name, or what the greeting should look like while we're waiting for one.
 
-For a single question that saves a little bookkeeping. Now imagine you're at the door with a guest book. Ask each of three guests their name, greet them and wait for a nod before moving on.
+Now suppose we want to greet three guests in turn. For each guest, we ask for a name, display a greeting and wait for a click on *Next*.
 
 <!-- code: questions.ask-three -->
 <!-- demo: questions.guest_book -->
 
-Where do we keep track of whose turn it is? In `i`, the loop variable. How do we know whether we're asking for a name or waiting for *Next*? The position of the `?` tells us. All we collect along the way are the names we came for.
+The loop variable `i` tells us which guest we're greeting. The first `?` waits for a name. The second waits for *Next*. Once the user clicks it, we add the name to the list and move on to the next guest.
 
-That convenience depends on the [replay rule](#the-same-steps). And sometimes there simply isn't a natural order to the conversation. For a page full of controls you can adjust in any order, consider [signals](#signals) or the [Elm architecture](#the-elm-architecture). You can still use a sequence of widgets for the part that asks you to confirm a booking.
+This works because Concur [remembers the result of each completed step](#the-same-steps). For a page full of controls that users can adjust in any order, consider [signals](#signals) or the [Elm architecture](#the-elm-architecture). You can still use a sequence of widgets for a task with a clear order, such as confirming a booking.
 
 ### Can I start in the middle of a widget?
 
@@ -826,7 +826,7 @@ Suppose you've ordered coffee and the page reloads before you can pick a size. C
 
 Concur keeps track of your place while the widget runs, but a reload loses that information. To resume an order, we need to save something ourselves.
 
-Give each place worth returning to a name. Here `Stage.Size("Coffee")` tells us both which question to ask and which drink the customer chose. The `next_stage` function takes us from one such point to the next.
+Represent each stage of the order as a case of an enum. For example, `Stage.Size("Coffee")` records that the customer chose coffee and still needs to choose a size. The `next_stage` function displays the current question and returns the next stage.
 
 <!-- code: questions.checkpoint -->
 <!-- demo: questions.order -->
@@ -835,4 +835,4 @@ Choose *Coffee* and reload this page before picking a size. You should be back a
 
 <!-- code: questions.checkpoint-text -->
 
-You get to choose how much to remember. If you're happy to ask about size again, save the drink. The rest of the conversation can stay in the widget.
+Save only the stages you want users to be able to resume. For example, if you save the choice of drink but skip saving the size, the customer will have to choose a size again after a reload.
