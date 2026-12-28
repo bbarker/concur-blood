@@ -283,7 +283,7 @@ A “Fetching…” message works the same way. It shares an element with the re
 <!-- code: effects.fetch -->
 <!-- demo: effects.fetch -->
 
-Here are the built-in requests you can make from a widget.
+Here are the built-in effects you can use in a widget.
 
 | Step | What it does |
 | --- | --- |
@@ -292,10 +292,16 @@ Here are the built-in requests you can make from a widget.
 | `ui.now()` | the time, in milliseconds since 1970 |
 | `ui.random(below)` | a random whole number below `below` |
 | `ui.fetch(url)` | fetches text and returns `.Ok(text)` or `.Err(problem)` |
+| `ui.request(Request)` | sends any kind of request, with headers and a body. Returns `.Ok(reply)` with the server's status and text, or `.Err(problem)` if no reply came |
 | `ui.load(key)`, `ui.store(key, value)` | read and write values in the browser's storage for this site |
 | `ui.route()`, `ui.route_change()`, `ui.go_to(route)` | read, wait for changes to or set the part of the address after `#` |
+| `ui.path()`, `ui.path_change(known)` | read or wait for changes to the path in the address, such as `/orders/12?page=2` |
+| `ui.visit(path)`, `ui.visit_instead(path)` | go to another path, with or without a step in the browser's history |
 | `ui.key_press(take)`, `ui.keys_held(watch, known)` | keys pressed anywhere on the page |
+| `ui.shortcut(keys)` | waits for a shortcut anywhere on the page, such as `["Mod+k", "?"]`. `Mod` is ⌘ on a Mac and Ctrl elsewhere |
 | `ui.page_click()`, `ui.window_size(known)`, `ui.next_frame()` | clicks anywhere, the size of the window, and animation |
+
+Routes after `#` work on any web server. With `ui.path_change`, links to your app's own pages don't reload it, but the server has to answer all those addresses with the app's page.
 
 If you need another one, you can [add it](#effects-of-your-own).
 
@@ -755,7 +761,7 @@ You can also use `screen.pictures()` to draw inside the layout. In [this game](e
 
 ### What is different
 
-- `ui.fetch` and calls to JavaScript effects return `.Err` in the standard terminal runner.
+- `ui.fetch`, `ui.request` and calls to JavaScript effects return `.Err` in the standard terminal runner.
 - `ui.call("arg", "0")` reads the program's first command-line argument.
 - `ui.store` writes files under `~/.local/state`, in a directory named after the `name` option.
 - `ui.log` writes to standard error. If that is the same terminal, the lines appear when the program has ended.
