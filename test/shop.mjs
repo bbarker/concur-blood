@@ -92,6 +92,26 @@ try {
   assert.equal(await key({ key: "N", altKey: true, shiftKey: true }), true);
   await shows("At /new");
 
+  // Whoever comes into a field with Tab replaces what is in it, even if the app has just changed it.
+  const count = () => page.eval(`document.querySelector("[placeholder=Count]").value`);
+  const becomes = async (what) => { for (let i = 0; i < 100; i++) { if (await count() === what) return; await page.sleep(20); } assert.fail(`expected ${what}, not ${await count()}`); };
+  await start("/count");
+  await page.click("[placeholder=Name]");
+  await page.press("Tab");
+  await becomes("1");
+  await page.type("3");
+  await becomes("3");
+  // Whoever has clicked into it or typed goes on where they are.
+  await page.click("[placeholder=Name]");
+  await page.click("[placeholder=Count]");
+  await becomes("31");
+  await page.type("4");
+  await becomes("314");
+  await page.click("button:last-of-type");
+  await page.sleep(100);
+  await page.type("5");
+  await becomes("5");
+
   await start("/held");
   assert.equal(await key({ key: "ArrowUp" }), true);
   await shows("At /apples");

@@ -102,7 +102,11 @@ export const effects = {
     const now = `${innerWidth} ${innerHeight}`;
     return now === known ? undefined : now;
   }),
-  focus: (selector, { root, drawn }) => drawn(() => root.querySelector(selector)?.focus()),
+  focus: (selector, { root, drawn }) => drawn(() => {
+    const element = root.querySelector(selector);
+    element?.focus();
+    if (element && element === document.activeElement && element.matches("input")) { element.select(); entered = element; }
+  }),
 };
 
 /// Whether a key goes to a field, which needs it itself: to move the cursor, or a slider.
@@ -247,6 +251,7 @@ class Mount {
     this.stop = new AbortController();
     this.listening = new Map();
     root.textContent = "";
+    watchEntering();
     this.handle = app.wasm.concur(0, 0n, BigInt(options.app ?? 0), app.at, 0, app.at, 0);
     this.busy = true;
     this.settle();
@@ -571,8 +576,24 @@ function countBefore(node) {
 
 const KEPT = Symbol("concur");
 
+/// The field that somebody came into with Tab and hasn't touched yet. The browser has selected
+/// its text, so that typing replaces it.
+let entered = null;
+let tabbed = false;
+let entering = false;
+function watchEntering() {
+  if (entering) return;
+  entering = true;
+  addEventListener("keydown", (event) => { tabbed = event.key === "Tab"; entered = null; }, true);
+  addEventListener("pointerdown", () => { tabbed = false; entered = null; }, true);
+  addEventListener("input", () => { entered = null; }, true);
+  addEventListener("focus", ({ target }) => { entered = tabbed && target.matches?.("input") ? target : null; }, true);
+}
+
 function setProperty(element, name, text) {
   const value = typeof element[name] === "boolean" ? text !== "" : text;
   (element[KEPT] ??= {})[name] = value;
-  if (element[name] !== value) element[name] = value;
+  if (element[name] === value) return;
+  element[name] = value;
+  if (element === entered && name === "value") element.select();
 }

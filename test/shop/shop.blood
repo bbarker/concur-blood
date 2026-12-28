@@ -6,9 +6,9 @@
 /// `test/shop.mjs` works it in a browser.
 namespace shop
 
-struct Shop { path: str, said: str = "", searching: bool = false }
+struct Shop { path: str, said: str = "", searching: bool = false, count: str = "", counting: bool = false }
 
-enum Msg { At(str), Said(str), Search, Close }
+enum Msg { At(str), Said(str), Search, Close, Count(str), Counting }
 
 fn Shop.update(mut s: Shop, m: Msg) {
     match m {
@@ -16,6 +16,8 @@ fn Shop.update(mut s: Shop, m: Msg) {
         .Said(text) => s.said = text.clone()
         .Search => s.searching = true
         .Close => s.searching = false
+        .Count(n) => { s.count = n.clone(); s.counting = false }
+        .Counting => s.counting = true
     }
 }
 
@@ -48,7 +50,11 @@ fn view(mut ui: concur.Ui, s: Shop) -> Option<Msg> {
         d.p { d => d.text("Said: ${s.said}") }
         for to in ["/pears?ripe=1", "/apples", "/files/list.txt"] { d.a { d => d.href(to); d.text("to $to") } }
         d.input { d => d.placeholder("Name") }
+        // What the server knows about it comes while somebody is in the field already.
+        d.input { d => d.placeholder("Count"); d.value(s.count); d.on_focus() { .Counting }; d.on_input { t => .Count(t.clone()) } }
+        if s.counting && s.count.len() < 2 { d.add { ui => ui.delay(60)?; .Some(.Count("${s.count}1")) } }
         d.add { ui => order(mut ui) }
+        d.add { ui => ui.button("To the count")?; ui.tell("focus", "[placeholder=Count]")?; .None }
         d.add { ui => shortcuts(mut ui) }
         d.add { ui => .Some(.At(ui.path_change(s.path)?)) }
         if s.path == "/held" { d.add { ui => let _ = ui.keys_held("ArrowUp", "")?; go(mut ui, "/apples") } }

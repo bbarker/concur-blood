@@ -2,6 +2,11 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.4
+
+- **In a browser:** whoever comes into a field with Tab has its text selected, so that typing replaces it. That now stays so when the app changes the text right after, such as when a server's answer fills it in. Before, what was typed was added to the new text: 3 became 13.
+- **In a browser:** `ui.tell("focus", …)` selects the text of an `input`, too, as Tab does.
+
 ## 0.1.3
 
 - **Requests:** `ui.request` sends any kind of request with headers and a body, and finishes with the server's reply, whatever its status is. `ui.fetch` stays for simply getting something.
