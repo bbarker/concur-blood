@@ -2,6 +2,11 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.6
+
+- **Blood 0.0.26:** this is the version that Concur is tested with now. Its `blood check` refuses older versions of Concur, because of `ui.tea`.
+- **`ui.tea`:** a message can't contain something that is only borrowed from the state, because `update` changes that state. It was never safe, and `ui.tea_beside` never allowed it. If Blood refuses your message type, clone what you put in it.
+
 ## 0.1.5
 
 - **Requests beside a view:** `ui.tea_beside(model, view, beside, update)` is `tea` with requests, timers and shortcuts that go on while messages come and go. In `ui.tea` each message starts the view over: a request in it that wasn't done yet is cancelled and sent again, and what it orders may then arrive twice. If your app sends anything from inside a `tea` view, move it beside the view.

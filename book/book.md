@@ -42,7 +42,7 @@ You'll need a little Blood, enough to recognise functions, `match`, `Option` and
 
 ### Installation
 
-All you need is a browser and [Blood](https://github.com/anomalyco/blood). We used Blood 0.0.25 for this book. The language is still changing quickly, so you may need to adjust the examples for other versions.
+All you need is a browser and [Blood](https://github.com/anomalyco/blood). We used Blood 0.0.26 for this book. The language is still changing quickly, so you may need to adjust the examples for other versions.
 
 Create a project and add Concur.
 
@@ -821,7 +821,7 @@ The last row deserves an explanation. Both `poll` and the signal version of `upd
 
 ### Limits
 
-Some of these restrictions are specific to Blood 0.0.25.
+Some of these restrictions are specific to Blood 0.0.26.
 
 - **Widgets must take [the same steps](#the-same-steps)** whenever earlier steps return the same values.
 - **Loops start their widgets over** with each round, as described [above](#when-a-part-finishes).

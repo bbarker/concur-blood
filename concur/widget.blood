@@ -65,7 +65,7 @@ pub fn Ui.forever<S: std.Clone + std.Storable, A: std.Clone + std.Storable>(
 /// Each message starts the whole view over, with everything that runs in it. A request that isn't
 /// done yet is cancelled and sent again, and an order may then arrive twice. Let requests, timers
 /// and the like run beside the view, with [[Ui.tea_beside]].
-pub fn Ui.tea<S: std.Clone + std.Storable, M, A: std.Clone + std.Storable>(
+pub fn Ui.tea<S: std.Clone + std.Storable, M: std.Storable, A: std.Clone + std.Storable>(
     mut ui: Ui, move init: S, view_of: (mut Ui, S) -> Option<M>, update: (mut S, move M) -> (),
 ) -> Option<A> {
     match move ui.before<A>() { .Finished(a) => return .Some(move a), .Blocked => return .None, .Live => {} }

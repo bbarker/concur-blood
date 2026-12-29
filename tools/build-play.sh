@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Blood's source, of the version in tools/install.sh.
-COMMIT=427981f4d5a53da52eaa1f70b75170bd23c2de46
+COMMIT=5e39bf1df33b6f948a10ad29dc8060682bf0233d
 
 work=$PWD/build/play
 source=$work/blood
@@ -48,7 +48,7 @@ for (const member of members) {
 }
 JS
   # One thing at a time, or it needs far more memory.
-  (cd "$source" && BLOOD_JOBS=${BLOOD_JOBS:-1} BLOOD_THREADS=${BLOOD_THREADS:-1} BLOOD_QUERY_CACHE_MB=${BLOOD_QUERY_CACHE_MB:-0} BLOOD_DAEMON=0 \
+  (cd "$source" && BLOOD_JOBS=${BLOOD_JOBS:-1} BLOOD_THREADS=${BLOOD_THREADS:-1} BLOOD_QUERY_CACHE_MB=${BLOOD_QUERY_CACHE_MB:-0} \
     blood build play --emit cdylib --target wasm32-unknown-unknown -o "$made")
   cat "$source"/LICENSE <(printf '\n\n') "$source"/THIRD-PARTY-NOTICES.md <(printf '\n\n') "$source"/UNICODE-LICENSE.txt > "$work/licences.txt"
   rm -rf "$source"
