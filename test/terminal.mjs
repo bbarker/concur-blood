@@ -13,8 +13,10 @@ import { join } from "node:path";
 const program = new URL("../build/demos", import.meta.url).pathname;
 const only = process.argv[2] ?? "";
 const state = mkdtempSync(join(tmpdir(), "concur-"));
-const server = `concur-test-${process.pid}`;
-const tmux = (...args) => execFileSync("tmux", ["-L", server, "-f", "/dev/null", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+// Each start gets a server of its own name: one that is still ending would take the next session down with it.
+let started = 0;
+const server = () => `concur-test-${process.pid}-${started}`;
+const tmux = (...args) => execFileSync("tmux", ["-L", server(), "-f", "/dev/null", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TMUX_TMPDIR: state } });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const screen = (...options) => tmux("capture-pane", "-p", ...options).replace(/ +$/gm, "").trimEnd();
@@ -28,6 +30,7 @@ const shows = async (what) => {
 };
 const start = async (command, size = [70, 30]) => {
   try { tmux("kill-server"); } catch { /* there was none */ }
+  started++;
   tmux("new-session", "-d", "-x", String(size[0]), "-y", String(size[1]), "env", `XDG_STATE_HOME=${state}`, "COLORTERM=truecolor", "PS1=$ ", "sh");
   tmux("send-keys", "-l", `clear; ${command}`);
   tmux("send-keys", "Enter");
