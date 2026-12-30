@@ -119,7 +119,7 @@ fn Ui.listen(mut ui: Ui, event: u64) {
 /// In the pass that looks for a handler, an element that ends before it only has to be copied.
 @inline
 fn Ui.skips(mut ui: Ui, tag: u64) -> bool {
-    if ui.hit == NOWHERE || ui.in_row { return false }
+    if ui.hit == NOWHERE || ui.in_row || ui.draws_all { return false }
     let at = ui.out.len()
     if at + 12 > ui.was.len() || rec_kind(ui.was, at) != K_ELEMENT { return false }
     if rec_name(ui.was, at) != tag || rec_flags(ui.was, at) & F_SCOPED != 0 { return false }

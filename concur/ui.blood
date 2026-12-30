@@ -58,6 +58,10 @@ pub struct Ui {
     /// Where the runs of rows start: in the frame on screen, and in the new one.
     priv old_runs: Vec<Run>
     priv runs: Vec<Run>
+    /// The first pass came to its end without finding the handler.
+    priv missed: bool
+    /// Nothing is copied while a handler is looked for.
+    priv draws_all: bool
     /// How many of `old_runs` this pass has gone past while it copied elements.
     priv runs_past: u64
     /// The name of the view that was shown last by a memo, and its hash.
@@ -181,7 +185,7 @@ fn Ui.hollow() -> Ui {
     Ui {
         out: std.bytes.Bytes.new(), was: std.bytes.Bytes.new(), open: NOWHERE, hit: NOWHERE, hit_row: NOWHERE,
         declined: false, key: 0, key_at: NOWHERE, rows: [], used: [], full_rows: [], free_rows: [],
-        pass: 0, in_use: 0, in_row: false, old_runs: [], runs: [], runs_past: 0, view_name: "", view_hash: 0,
+        pass: 0, in_use: 0, in_row: false, old_runs: [], runs: [], missed: false, draws_all: false, runs_past: 0, view_name: "", view_hash: 0,
         run_in: NOWHERE, run_at: 0, run_from: NOWHERE, misses: 0, places: Map.new(), places_of: NOWHERE,
         scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
@@ -401,6 +405,7 @@ fn Ui.step<A: std.Clone + std.Storable>(mut ui: Ui, body: (mut Ui) -> Option<A>)
 /// Runs one pass after another until the page is settled, and leaves the new frame in `out`.
 pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
     let passes: u64 = 0
+    ui.missed = false
     loop {
         ui.out.clear()
         ui.open = NOWHERE
@@ -417,6 +422,7 @@ pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
         ui.scopes[0].restart()
         ui.over = app(mut ui).is_some()
         ui.trim(0, ui.scopes[0].seen)
+        if passes == 0 && !ui.dirty { ui.missed = ui.hit != NOWHERE }
         ui.hit = NOWHERE
         ui.hit_row = NOWHERE
         ui.answered = 0
@@ -493,6 +499,15 @@ pub fn Ui.deliver(mut ui: Ui, handlers: [Handler], move event: Event, app: (mut 
         ui.hit_row = h.row
         ui.declined = false
         ui.run(app)
+        if ui.missed {
+            // What is drawn depends on what was done while an element before it was drawn, and that
+            // one was only copied. So everything is drawn, as it was for the page.
+            ui.hit = h.at
+            ui.hit_row = h.row
+            ui.draws_all = true
+            ui.run(app)
+            ui.draws_all = false
+        }
         if !ui.declined { return h.only }
     }
     false

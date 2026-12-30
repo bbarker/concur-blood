@@ -84,3 +84,28 @@ test "below a list, with something beside it" {
     page.answer("delay", "")
     assert page.count("li") == 6
 }
+
+/// Only the first field on the page is marked, and which one that is turns out while it is drawn.
+fn first_marked(mut ui: Ui) -> Option<()> {
+    ui.tea([0u64, 0, 0, 0], { ui, typed => ui.div { d =>
+        let is_first = true
+        for part in 0..2 {
+            d.section { d =>
+                rows(mut d, 2)
+                for i in part * 2..part * 2 + 2 {
+                    d.input { d => d.id("f$i"); if is_first { d.class("first") }; d.value("${typed[i]}"); d.on_input { t => i * 100 + (std.num.parse_u64(t) ?? 99) } }
+                    is_first = false
+                }
+            }
+        }
+    } }, { typed, move what => typed[what / 100] = what % 100 })
+}
+
+test "a field takes everything that is typed, also if its look depends on what was drawn before it" {
+    let page = Page.open(first_marked)
+    for (i, field) in [(0u64, "#f2"), (1, "#f2"), (2, "#f3"), (3, "#f0"), (4, "#f2"), (5, "#f1"), (6, "#f2")] {
+        page.input(field, "$i")
+        assert page.attr(field, "value") == "$i" && page.count(".first") == 1 && page.count("#f0.first") == 1
+    }
+    assert page.count("li") == 4 && slots_add_up(page.ui)
+}

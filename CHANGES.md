@@ -2,6 +2,10 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.8
+
+- **Views that count while they draw:** an event reaches its handler also if the look of an element depends on what the view did while it drew an earlier one, such as `if is_first { d.class("first") }` with `is_first = false` inside an element before it. Before, such an element lost every other event: of what somebody typed there, only half arrived.
+
 ## 0.1.7
 
 - **Rows above a field:** rows made with `memo` stay when a key is pressed below them that no handler takes, such as a letter in a field that only listens for Enter. Before, Concur forgot what was in these rows, and the next event in one of them stopped the app.
