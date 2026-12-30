@@ -13,7 +13,9 @@ import { open } from "../tools/browser.mjs";
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
 const PAGE = `<!doctype html><title>Shop</title><div id="app"></div><script type="module">
   import { load } from "/concur.js";
-  (await load("/shop.wasm")).mount(document.querySelector("#app"));
+  const module = await load("/shop.wasm");
+  window.mount = (root, app) => module.mount(root, { app });
+  window.shop = mount(document.querySelector("#app"), 0);
   document.documentElement.dataset.ready = "";
 </script>`;
 const asked = [];
@@ -129,6 +131,19 @@ try {
   await page.click(`a[href="/files/list.txt"]`);
   await shows("At /files/list.txt");
   assert.deepEqual(page.errors, []);
+
+  // After a crash the whole module stands still, but what it left on the page can be taken away.
+  assert.deepEqual(await page.eval(`(() => {
+    const crashes = [];
+    addEventListener("error", (e) => { crashes.push(e.error instanceof WebAssembly.RuntimeError); e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true });
+    const root = document.body.appendChild(document.createElement("div"));
+    const broken = mount(root, 1);
+    root.querySelector("button").click();
+    const there = root.innerText;
+    broken.unmount();
+    shop.unmount();
+    return [crashes, there, root.innerText, document.querySelector("#app").innerText];
+  })()`), [[true], "Crash", "", ""]);
   console.log("ok");
 } finally {
   await page.close();

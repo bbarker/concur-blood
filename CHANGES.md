@@ -2,6 +2,11 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.10
+
+- **Blood 0.0.28:** this is the version that Concur is tested with now. Concur itself needed no changes. For your own code, see `blood guide upgrading`.
+- **After a crash:** since Blood 0.0.27, a WebAssembly module that has crashed does nothing more. All apps that came from the same `load` stop with the one that crashed; `load` the file again to start over. `unmount` still takes them off the page. Without this version it throws then, and leaves them there.
+
 ## 0.1.9
 
 - **Test browser:** in Chromium, a page that asks "Leave site?" is left, as in Firefox. Before, the test waited for ever. Other dialogs (`alert`, `confirm`, `prompt`) are dismissed.

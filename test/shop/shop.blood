@@ -73,7 +73,14 @@ pub fn shop(mut ui: concur.Ui) -> Option<()> {
     ui.tea(Shop { path }, { ui, s => view(mut ui, s) }, { s, move m => s.update(m) })
 }
 
-fn app(mut ui: concur.Ui, _: u64) -> Option<()> { shop(mut ui) }
+/// Crashes when it is told to.
+fn broken(mut ui: concur.Ui) -> Option<()> {
+    ui.button("Crash")?
+    let empty: Vec<str> = []
+    ui.text(empty[empty.len()])
+}
+
+fn app(mut ui: concur.Ui, which: u64) -> Option<()> { if which == 1 { broken(mut ui) } else { shop(mut ui) } }
 
 @export("concur")
 pub fn concur_entry(op: u32, handle: u64, n: u64, data: [u8], mut out: [u8]) -> u64 { concur.serve(app, op, handle, n, data, mut out) }

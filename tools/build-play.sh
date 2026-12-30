@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Blood's source, of the version in tools/install.sh.
-COMMIT=5e39bf1df33b6f948a10ad29dc8060682bf0233d
+COMMIT=c3b7430d145ebedb7248e0b92a86780d14c8c211
 
 work=$PWD/build/play
 source=$work/blood

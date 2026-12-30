@@ -63,7 +63,7 @@ The book has more on [the monad](https://concur.bloodpkgs.org/#return-types) and
 
 ## Try it
 
-You need Blood 0.0.26 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
+You need Blood 0.0.28 with clang and lld, `wasm-opt` from Binaryen, and Node 24. On Linux, `tools/install.sh` fetches Blood and `wasm-opt`.
 
 ```sh
 tools/build-site.sh                 # the site, into site/. PLAY=1: with code that readers can change

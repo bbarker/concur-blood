@@ -217,6 +217,7 @@ class App {
     this.wasm = wasm;
     wasm.__wasm_call_ctors?.();
     this.size = 0;
+    this.crashed = false;
     this.reserve(65536);
     const length = this.call(8, 0n, 0n, 0, this.size);
     this.names = decoder.decode(this.bytes(length)).split(" ");
@@ -230,8 +231,11 @@ class App {
   }
 
   /// `input` bytes of the buffer go in, and up to `output` bytes of it come back.
+  /// After a crash Blood lets nothing in the module run any more, the other apps in it included.
   call(op, handle, n, input, output) {
-    return Number(this.wasm.concur(op, handle, n, this.at, input, this.at, output));
+    try {
+      return Number(this.wasm.concur(op, handle, n, this.at, input, this.at, output));
+    } catch (error) { this.crashed = true; throw error; }
   }
 
   bytes(length) { return new Uint8Array(this.wasm.memory.buffer, this.at, length); }
@@ -276,7 +280,7 @@ class Mount {
     this.stop.abort();
     for (const running of this.running.values()) running.abort();
     this.running.clear();
-    this.app.call(7, this.handle, 0n, 0, 0);
+    if (!this.app.crashed) this.app.call(7, this.handle, 0n, 0, 0);
     this.root.textContent = "";
   }
 

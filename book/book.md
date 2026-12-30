@@ -42,7 +42,7 @@ You'll need a little Blood, enough to recognise functions, `match`, `Option` and
 
 ### Installation
 
-All you need is a browser and [Blood](https://github.com/anomalyco/blood). We used Blood 0.0.26 for this book. The language is still changing quickly, so you may need to adjust the examples for other versions.
+All you need is a browser and [Blood](https://github.com/anomalyco/blood). We used Blood 0.0.28 for this book. The language is still changing quickly, so you may need to adjust the examples for other versions.
 
 Create a project and add Concur.
 
@@ -617,7 +617,7 @@ JavaScript receives JSON text and sends JSON text back. Here the browser handles
 
 Blood can infer both types here. When you need to spell them out, put the reply type first, as in `ui.call_json<str, Price>("price", …)?`. If the reply has the wrong shape, `.Err` tells you where decoding failed. Use `ui.tell_json` for messages that need no reply and `page.answer_json` to supply a reply in a test.
 
-A few details about `mount` are handy when you have several demos on one page. The `app` number goes to your Blood `app` function, so one WebAssembly file can serve them all. Pass `autofocus: false` to keep a field marked `autofocus` from taking focus. When you're done, call `unmount` on the returned object to stop the app and clear its container.
+A few details about `mount` are handy when you have several demos on one page. The `app` number goes to your Blood `app` function, so one WebAssembly file can serve them all. Pass `autofocus: false` to keep a field marked `autofocus` from taking focus. When you're done, call `unmount` on the returned object to stop the app and clear its container. If one app crashes, the others from the same file stop with it. To start over, unmount them and `load` the file again.
 
 ### Components made elsewhere
 
@@ -821,7 +821,7 @@ The last row deserves an explanation. Both `poll` and the signal version of `upd
 
 ### Limits
 
-Some of these restrictions are specific to Blood 0.0.26.
+Some of these restrictions are specific to Blood 0.0.28.
 
 - **Widgets must take [the same steps](#the-same-steps)** whenever earlier steps return the same values.
 - **Loops start their widgets over** with each round, as described [above](#when-a-part-finishes).
