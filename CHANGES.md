@@ -2,6 +2,10 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.9
+
+- **Test browser:** in Chromium, a page that asks "Leave site?" is left, as in Firefox. Before, the test waited for ever. Other dialogs (`alert`, `confirm`, `prompt`) are dismissed.
+
 ## 0.1.8
 
 - **Views that count while they draw:** an event reaches its handler also if the look of an element depends on what the view did while it drew an earlier one, such as `if is_first { d.class("first") }` with `is_first = false` inside an element before it. Before, such an element lost every other event: of what somebody typed there, only half arrived.

@@ -79,6 +79,7 @@ To use Concur in a project of your own, see [“Getting started”](https://conc
 
 ```sh
 blood test                          # the library, the examples and the book's code
+node test/browser.mjs chromium      # the test browser itself
 node test/examples.mjs chromium     # every example, with a real mouse and keyboard
 node test/book.mjs chromium         # every demo in the book, its code, and the site's links
 node test/terminal.mjs              # the examples in a real terminal; needs tmux

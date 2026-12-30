@@ -87,6 +87,8 @@ export async function open(name, { width = 1000, height = 800, touch = false } =
       if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
       if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
     });
+    // A page that asks before it is left waits for an answer. Leave it, as Firefox does here.
+    events.add((m) => { if (m.method === "Page.javascriptDialogOpening") send("Page.handleJavaScriptDialog", { accept: m.params.type === "beforeunload" }).catch(() => {}); });
     await send("Page.enable");
     await send("Runtime.enable");
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
