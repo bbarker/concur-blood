@@ -2,6 +2,10 @@
 
 The version is in `concur/package.blood`. `concur.terminal` always has the same one.
 
+## 0.1.7
+
+- **Rows above a field:** rows made with `memo` stay when a key is pressed below them that no handler takes, such as a letter in a field that only listens for Enter. Before, Concur forgot what was in these rows, and the next event in one of them stopped the app.
+
 ## 0.1.6
 
 - **Blood 0.0.26:** this is the version that Concur is tested with now. Its `blood check` refuses older versions of Concur, because of `ui.tea`.

@@ -1,0 +1,86 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+namespace concur
+
+fn rows(mut d: Node<u64>, count: u64) { d.ul { d => for i in 0..count { d.memo("item", i, i) { d => d.li { d => d.text("item $i") } } } } }
+
+/// What is pressed stands below the list.
+fn below(mut ui: Ui) -> Option<()> {
+    ui.tea(3u64, { ui, n => ui.div { d =>
+        rows(mut d, n)
+        d.p { d => d.text("$n") }
+        d.button("same") { 0 }
+        d.button("more") { 1 }
+        d.input { d => d.id("field"); d.on_input { t => t.len() }; d.on_key("Enter") { 7 }; d.on_key("Escape") { 8 } }
+    } }, { n, move what => if what == 1 { n += 1 } })
+}
+
+test "below a list: a message that changes nothing" {
+    let page = Page.open(below)
+    page.click("same"); page.click("same")
+    assert page.count("li") == 3
+}
+
+test "below a list: a message that changes it" {
+    let page = Page.open(below)
+    page.click("more"); page.click("more")
+    assert page.count("li") == 5
+}
+
+test "below a list: a key that nobody takes" {
+    let page = Page.open(below)
+    page.key("#field", "x"); page.key("#field", "Escape")
+    page.click("more")
+    assert page.count("li") == 4
+}
+
+/// The same with something running beside it.
+fn beside_it(mut ui: Ui) -> Option<()> {
+    ui.tea_beside(3u64, { ui, n => ui.div { d =>
+        rows(mut d, n)
+        d.input { d => d.id("field"); d.on_input { t => t.len() }; d.on_key("Enter") { 7 } }
+    } }, { d, n => d.add_keyed(n) { ui => ui.delay(n)?; .Some(1u64) } }, { n, move what => n += what })
+}
+
+/// Lists above and below what is used, some of them with other children between the rows.
+fn among_lists(mut ui: Ui) -> Option<()> {
+    ui.tea(Mix.start(7), { ui, m => ui.div { d =>
+        d.section { d =>
+            for mixed in [false, true] {
+                d.ul { d => for i in m.items { if mixed && i.key % 5 == 0 { d.keyed(i.key) { d => show_item(mut d, i) } } else { d.memo("item", i.key, i) { d => show_item(mut d, i) } } } }
+                d.ol { d => for i in m.items { d.memo("item", i.key, i) { d => show_item(mut d, i) } } }
+            }
+        }
+        d.input { d => d.id("field"); d.on_input { _ => 0 }; d.on_key("Enter") { 1 }; d.on_key("Escape") { 2 } }
+        d.menu { d => for i in m.items { d.memo("item", i.key, i) { d => show_item(mut d, i) } } }
+    } }, { m, move what =>
+        if what == 1 { m.step() }
+        if what == 2 { m.items.clear() }
+    })
+}
+
+test "rows above and below stay what they are, whatever is pressed between them" {
+    let page = Page.open(among_lists)
+    let m = Mix.start(7)
+    let seed: u64 = 11
+    for i in 0..1500 {
+        match roll(mut seed, 6) {
+            0 | 1 => { page.key("#field", "Enter"); m.step() }
+            2 => page.input("#field", "$i")
+            3 if i % 20 == 0 => { page.key("#field", "Escape"); m.items.clear() }
+            _ => page.key("#field", "x")
+        }
+        for part in ["ul", "ol", "menu"] { assert page.text_of(part) == m.text(false) }
+        assert slots_add_up(page.ui)
+    }
+}
+
+test "below a list, with something beside it" {
+    let page = Page.open(beside_it)
+    page.input("#field", "ab"); page.input("#field", "")
+    page.key("#field", "x")
+    page.answer("delay", "")
+    assert page.count("li") == 6
+}

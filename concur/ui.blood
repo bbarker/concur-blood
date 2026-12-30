@@ -58,6 +58,8 @@ pub struct Ui {
     /// Where the runs of rows start: in the frame on screen, and in the new one.
     priv old_runs: Vec<Run>
     priv runs: Vec<Run>
+    /// How many of `old_runs` this pass has gone past while it copied elements.
+    priv runs_past: u64
     /// The name of the view that was shown last by a memo, and its hash.
     priv view_name: str
     priv view_hash: u64
@@ -117,9 +119,10 @@ pub enum Call {
     Listen { id: u64, name: str }
 }
 
-/// Rows side by side in a frame: which view they show, and where the first one is.
+/// Rows side by side in a frame: which view they show, where the first one is, and the element
+/// that they are in.
 @derive(Copy)
-struct Run { view_of: u64, at: u64 }
+struct Run { view_of: u64, at: u64, within: u64 }
 
 /// A place in the store: which slab, and where in it.
 @derive(Copy, Eq)
@@ -178,7 +181,7 @@ fn Ui.hollow() -> Ui {
     Ui {
         out: std.bytes.Bytes.new(), was: std.bytes.Bytes.new(), open: NOWHERE, hit: NOWHERE, hit_row: NOWHERE,
         declined: false, key: 0, key_at: NOWHERE, rows: [], used: [], full_rows: [], free_rows: [],
-        pass: 0, in_use: 0, in_row: false, old_runs: [], runs: [], view_name: "", view_hash: 0,
+        pass: 0, in_use: 0, in_row: false, old_runs: [], runs: [], runs_past: 0, view_name: "", view_hash: 0,
         run_in: NOWHERE, run_at: 0, run_from: NOWHERE, misses: 0, places: Map.new(), places_of: NOWHERE,
         scope: 0, scopes: [], spare: [], boxes: [],
         sizes: [], holes: [], event: Event.none(), answered: 0, answer: .Ok(""), next_effect: 0,
@@ -404,6 +407,7 @@ pub fn Ui.run(mut ui: Ui, app: (mut Ui) -> Option<()>) {
         ui.dirty = false
         ui.key_at = NOWHERE
         ui.runs.clear()
+        ui.runs_past = 0
         ui.run_in = NOWHERE
         ui.pass += 1
         ui.in_use = 0

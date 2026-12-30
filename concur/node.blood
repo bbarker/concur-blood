@@ -127,7 +127,25 @@ fn Ui.skips(mut ui: Ui, tag: u64) -> bool {
     if end > (if ui.hit_row == NOWHERE { ui.hit } else { ui.hit_row }) { return false }
     ui.child()
     ui.out.push_bytes(ui.was.view_range(at, end))
+    ui.carry_rows(at, end)
     true
+}
+
+/// The rows in what was copied from `was[from..end]` are still in use, and their runs are where they
+/// were. Nobody else notes that if no handler takes the event, because then this pass is the last.
+fn Ui.carry_rows(mut ui: Ui, from: u64, end: u64) {
+    while ui.runs_past < ui.old_runs.len() && ui.old_runs[ui.runs_past].at < end {
+        let run = ui.old_runs[ui.runs_past]
+        ui.runs_past += 1
+        if run.at < from { continue }
+        ui.runs.push(run)
+        let at = run.at
+        let stop = run.within + rec_size(ui.was, run.within)
+        while at < stop {
+            if rec_kind(ui.was, at) == K_ROW { ui.use_slot(row_slot(ui.was, at)) }
+            at += rec_size(ui.was, at)
+        }
+    }
 }
 
 /// The number that stands for a tag, attribute or event name.
@@ -407,7 +425,7 @@ fn Ui.start_run(mut ui: Ui, name: u64) {
     ui.run_from = ui.run_at
     ui.misses = 0
     ui.run_in = ui.open
-    ui.runs.push(Run { view_of: name, at: ui.out.len() })
+    ui.runs.push(Run { view_of: name, at: ui.out.len(), within: ui.open })
 }
 
 /// [[Node.keyed]] with steps of its own: a list item that keeps its state when the list changes.
